@@ -1,0 +1,67 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&display=swap');
+
+:root { --red: #e23744; --ink: #1c1c1c; --grey: #686b78; font-family: 'Plus Jakarta Sans', sans-serif; color: var(--ink); background: #fff; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+#root { width: 100%; max-width: none; margin: 0; padding: 0; text-align: left; }
+h1, h2, h3, p { margin: 0; color: inherit; }
+h2 { font-size: 24px; margin: 38px 0 18px; }
+p { color: var(--grey); }
+button { font: inherit; font-weight: 700; color: var(--ink); border: 0; background: none; cursor: pointer; }
+.site { min-height: 100vh; display: flex; flex-direction: column; }
+main, .top, nav { width: 100%; max-width: 1300px; margin: 0 auto; padding-left: 24px; padding-right: 24px; }
+main { flex: 1; padding-top: 24px; padding-bottom: 50px; }
+
+header { position: sticky; top: 0; z-index: 5; background: #fff; box-shadow: 0 2px 14px #0000000f; }
+.top { display: flex; align-items: center; gap: 20px; padding-top: 14px; padding-bottom: 8px; }
+.logo { color: var(--red); font-size: 28px; font-weight: 800; font-style: italic; }
+input { flex: 1; min-width: 0; padding: 14px 20px; border: 1px solid #e2e2e7; border-radius: 14px; font: inherit; }
+.red { background: var(--red); color: #fff; padding: 13px 22px; border-radius: 12px; }
+nav { display: flex; gap: 28px; overflow-x: auto; }
+nav button { padding: 12px 0; white-space: nowrap; color: var(--grey); border-bottom: 3px solid transparent; }
+nav button[aria-current] { color: var(--red); border-color: var(--red); }
+
+.banner h1 { font-size: 30px; font-weight: 800; }
+.banner p { margin-top: 6px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 18px; }
+.stats div { padding: 16px 20px; border-radius: 16px; background: #f6f6f8; font-size: 14px; }
+.stats b { display: block; font-size: 28px; }
+
+.categories { display: flex; flex-wrap: wrap; gap: 10px; }
+.categories button { padding: 9px 20px; border: 1px solid #e2e2e7; border-radius: 99px; }
+.categories button[aria-pressed="true"] { border-color: var(--red); color: var(--red); background: #fff1f2; }
+.chips { display: flex; flex-wrap: wrap; gap: 10px; }
+.chips button { padding: 10px 20px; border: 1px solid #e2e2e7; border-radius: 99px; }
+.chips button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+
+.dishes { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 36px 24px; }
+.photo { position: relative; height: 190px; display: grid; place-items: center; margin-bottom: 24px; border-radius: 20px; background: #f1f1f4; font-size: 56px; color: #b4b6c0; font-weight: 800; }
+.photo img { width: 100%; height: 100%; object-fit: cover; border-radius: 20px; }
+.add, .qty { position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%); min-width: 116px; padding: 10px; border-radius: 10px; background: #fff; box-shadow: 0 3px 12px #00000026; color: var(--red); font-size: 15px; font-weight: 800; }
+.qty { display: flex; justify-content: space-between; align-items: center; }
+.qty button { color: var(--red); font-size: 20px; padding: 0 8px; }
+.dishes h3 { font-size: 18px; margin-bottom: 4px; }
+
+.soon { text-align: center; padding: 60px 0; }
+.soon span { font-size: 56px; color: #b4b6c0; font-weight: 800; }
+footer { padding: 28px; text-align: center; background: #1c1c1c; color: #c9c9c9; font-size: 13px; }
+
+@media (max-width: 700px) {
+  .top { flex-wrap: wrap; justify-content: space-between; }
+  input { order: 3; flex-basis: 100%; }
+  .banner h1 { font-size: 30px; font-weight: 800; }
+.banner p { margin-top: 6px; }
+.stats { grid-template-columns: repeat(2, 1fr); }
+}
+
+.layout { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 340px; align-items: start; width: 100%; max-width: 1300px; margin: 0 auto; }
+.layout.wide { grid-template-columns: minmax(0, 1fr); }
+.order { position: sticky; top: 140px; margin: 24px 24px 24px 0; padding: 22px; display: grid; gap: 14px; border: 1px solid #e2e2e7; border-radius: 16px; }
+.order h2 { margin: 0; font-size: 20px; }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.line span { flex: 1; }
+.total { padding-top: 14px; border-top: 1px solid #e2e2e7; font-size: 17px; font-weight: 800; }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .order { position: static; margin: 0 24px 24px; }
+}
