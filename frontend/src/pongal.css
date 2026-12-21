@@ -1,0 +1,560 @@
+.pongal-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  color: #263226;
+}
+
+.pongal-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 28px;
+  border-radius: 18px;
+  color: #fff;
+  background: linear-gradient(120deg, #315c35, #9a6a22);
+}
+
+.pongal-eyebrow {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+
+.pongal-hero h1 {
+  margin: 8px 0;
+  font-size: 30px;
+}
+
+.pongal-hero p {
+  margin: 0;
+  opacity: 0.9;
+}
+
+.pongal-event-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.pongal-event-details span,
+.pongal-branch-tag {
+  padding: 7px 11px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.17);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pongal-hero-icon {
+  font-size: 64px;
+}
+
+.pongal-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.pongal-stat,
+.pongal-panel {
+  padding: 20px;
+  border: 1px solid #e8eae5;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.pongal-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.pongal-stat span,
+.pongal-price-box span {
+  color: #788176;
+  font-size: 12px;
+}
+
+.pongal-stat strong {
+  font-size: 23px;
+}
+
+.pongal-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-bottom: 1px solid #e5e8e1;
+}
+
+.pongal-tabs button {
+  padding: 12px 18px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: #687365;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pongal-tabs button.active {
+  border-bottom-color: #3f713e;
+  color: #315c35;
+}
+
+.pongal-notice {
+  padding: 12px 15px;
+  border: 1px solid #d6e8d2;
+  border-radius: 10px;
+  background: #f1f8ef;
+  color: #315c35;
+  font-size: 13px;
+}
+
+.pongal-content-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.8fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.pongal-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.pongal-panel-heading h2,
+.pongal-panel h2 {
+  margin: 0 0 6px;
+  font-size: 19px;
+}
+
+.pongal-panel-heading p,
+.pongal-price-settings > p {
+  margin: 0;
+  color: #7b8377;
+  font-size: 13px;
+}
+
+.pongal-branch-tag {
+  background: #edf5e9;
+  color: #315c35;
+  white-space: nowrap;
+}
+
+.pongal-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.pongal-form label,
+.pongal-price-settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #465044;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pongal-form input,
+.pongal-form select,
+.pongal-price-settings input,
+.pongal-search {
+  width: 100%;
+  min-height: 42px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid #dce2d8;
+  border-radius: 8px;
+  background: #fff;
+  color: #273126;
+  font: inherit;
+  outline: none;
+}
+
+.pongal-form input:focus,
+.pongal-form select:focus,
+.pongal-price-settings input:focus,
+.pongal-search:focus {
+  border-color: #5b8b50;
+  box-shadow: 0 0 0 3px rgba(91, 139, 80, 0.12);
+}
+
+.pongal-price-box {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 15px;
+  border-radius: 10px;
+  background: #f5f7f2;
+}
+
+.pongal-price-box div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pongal-price-box strong {
+  font-size: 16px;
+}
+
+.pongal-price-box div:last-child {
+  grid-column: 1 / -1;
+}
+
+.pongal-primary-button,
+.pongal-secondary-button,
+.pongal-payment-actions button {
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: #315c35;
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pongal-primary-button {
+  grid-column: 1 / -1;
+}
+
+.pongal-primary-button:disabled,
+.pongal-payment-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.pongal-secondary-button {
+  background: #edf5e9;
+  color: #315c35;
+}
+
+.pongal-price-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pongal-info-note {
+  padding: 13px;
+  border-radius: 9px;
+  background: #f5f7f2;
+}
+
+.pongal-info-note strong {
+  font-size: 13px;
+}
+
+.pongal-info-note p {
+  margin: 6px 0 0;
+  color: #737d70;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pongal-booking-closed {
+  margin-bottom: 18px;
+  padding: 14px;
+  border: 1px solid #ead9a7;
+  border-radius: 9px;
+  background: #fff9e9;
+  color: #795b17;
+  font-size: 13px;
+}
+
+.pongal-booking-closed p {
+  margin: 6px 0 0;
+}
+
+.pongal-search {
+  max-width: 420px;
+  margin-bottom: 16px;
+}
+
+.pongal-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.pongal-table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.pongal-table th,
+.pongal-table td {
+  padding: 12px 10px;
+  border-bottom: 1px solid #edf0ea;
+  text-align: left;
+}
+
+.pongal-table th {
+  background: #f6f8f4;
+  color: #65705f;
+  font-weight: 800;
+}
+
+.pongal-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.pongal-actions button,
+.pongal-close-button {
+  padding: 6px 9px;
+  border: 1px solid #dce4d7;
+  border-radius: 6px;
+  background: #fff;
+  color: #315c35;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pongal-actions .pongal-delete-button {
+  color: #b13d32;
+}
+
+.pongal-payment-paid,
+.pongal-payment-pending {
+  display: inline-block;
+  padding: 5px 8px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pongal-payment-paid {
+  background: #e8f5e5;
+  color: #34713b;
+}
+
+.pongal-payment-pending {
+  background: #fff3dc;
+  color: #956514;
+}
+
+.pongal-empty {
+  padding: 25px !important;
+  color: #7c8578;
+  text-align: center !important;
+}
+
+.pongal-booking-detail {
+  margin-top: 20px;
+  padding: 18px;
+  border: 1px solid #e5eae1;
+  border-radius: 12px;
+  background: #fbfcfa;
+}
+
+.pongal-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.8fr) 1.5fr;
+  gap: 11px;
+  font-size: 13px;
+}
+
+.pongal-detail-grid span {
+  color: #7b8377;
+}
+
+.pongal-payment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.pongal-small-note {
+  color: #7b8377;
+  font-size: 12px;
+}
+
+.pongal-kitchen-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.pongal-kitchen-summary div {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #f5f7f2;
+}
+
+.pongal-kitchen-summary span {
+  color: #737d70;
+  font-size: 12px;
+}
+
+.pongal-kitchen-summary strong {
+  font-size: 21px;
+}
+
+.pongal-hourly-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.pongal-hour-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 15px;
+  border: 1px solid #e7ebe3;
+  border-radius: 10px;
+}
+
+.pongal-hour-card span {
+  color: #687365;
+  font-size: 12px;
+}
+
+.pongal-hour-card strong {
+  font-size: 25px;
+}
+
+.pongal-hour-card small {
+  color: #899184;
+}
+
+.pongal-kitchen-total {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 18px;
+  padding: 16px;
+  border-radius: 10px;
+  background: #edf5e9;
+  color: #315c35;
+  font-weight: 800;
+}
+
+.pongal-kitchen-total strong {
+  font-size: 22px;
+}
+
+.pongal-footer-note {
+  padding: 13px 15px;
+  border-radius: 9px;
+  background: #f5f6f3;
+  color: #707a6c;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pongal-print-area {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .pongal-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pongal-content-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pongal-hourly-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .pongal-hero {
+    padding: 20px;
+  }
+
+  .pongal-hero h1 {
+    font-size: 23px;
+  }
+
+  .pongal-hero-icon {
+    font-size: 40px;
+  }
+
+  .pongal-form {
+    grid-template-columns: 1fr;
+  }
+
+  .pongal-price-box {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .pongal-hourly-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pongal-kitchen-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .pongal-list-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+
+  .pongal-print-area,
+  .pongal-print-area * {
+    visibility: visible !important;
+  }
+
+  .pongal-print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: block !important;
+    width: 100%;
+  }
+
+  .pongal-print-slip {
+    width: 72mm;
+    margin: 0 auto;
+    padding: 4mm;
+    color: #000;
+    font-family: Arial, sans-serif;
+    font-size: 12px;
+  }
+
+  .pongal-print-slip h2,
+  .pongal-print-slip h3,
+  .pongal-print-thanks {
+    text-align: center;
+  }
+
+  .pongal-print-slip h2 {
+    font-size: 15px;
+  }
+
+  .pongal-print-slip h3 {
+    font-size: 13px;
+  }
+
+  .pongal-print-slip p {
+    margin: 7px 0;
+  }
+}

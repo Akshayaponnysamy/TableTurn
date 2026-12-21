@@ -1,185 +1,2394 @@
-import { useEffect, useState } from "react";
-import { checkBackendHealth } from "./services/api";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  categories as sourceCategories,
+  menuItems as sourceMenuItems,
+} from "./menuData";
 import "./App.css";
+import Pongal from "./Pongal";
 
-const pages = ["Dashboard", "New Order", "Orders", "Kitchen Display", "Menu Management", "Reports"];
-const channels = ["Counter", "Captain", "Table QR", "Order Desk"];
-const categories = ["All", "Biryani", "Dosa", "Pizza", "Burger", "Drinks"];
+/* -------------------------------------------------------
+   TYPES
+------------------------------------------------------- */
 
-// Sample menu: replace with your API data.
-// To use a real photo, put it in /public and set photo: "/biryani.jpg"
-type Dish = { name: string; category: string; price: number; photo?: string };
-const dishes: Dish[] = [
-  { name: "Chicken Biryani", category: "Biryani", price: 220 },
-  { name: "Veg Biryani", category: "Biryani", price: 170 },
-  { name: "Masala Dosa", category: "Dosa", price: 90 },
-  { name: "Paneer Pizza", category: "Pizza", price: 260 },
-  { name: "Classic Burger", category: "Burger", price: 150 },
-  { name: "Cold Coffee", category: "Drinks", price: 110 },
+type Page =
+  | "Dashboard"
+  | "New Order"
+  | "Orders"
+  | "Kitchen Display"
+  | "Menu Management"
+  | "Reports"
+  | "Pongal Bookings";
+
+type Branch = {
+  id: string;
+  name: string;
+  shortName: string;
+  location: string;
+};
+
+type MenuItem = {
+  code: string;
+  name: string;
+  category: string;
+  price: number | null;
+  gst: string;
+  active: string;
+  image: string;
+};
+
+type BranchMenuItem = {
+  code: string;
+  price: number | null;
+  active: boolean;
+};
+
+type BranchMenus = Record<string, Record<string, BranchMenuItem>>;
+
+type CartLine = {
+  code: string;
+  name: string;
+  price: number;
+  gst: number;
+  quantity: number;
+};
+
+type Order = {
+  id: string;
+  token: string;
+  branchId: string;
+  branchName: string;
+  customer: string;
+  phone: string;
+  items: CartLine[];
+  subtotal: number;
+  gstAmount: number;
+  total: number;
+  payment: string;
+  status: string;
+  channel: string;
+  createdAt: string;
+};
+
+type PrintType = "token" | "bill" | "kitchen" | "dayclose";
+
+const branches: Branch[] = [
+  { id: "tnagar", name: "T. Nagar", shortName: "TNR", location: "Chennai" },
+  { id: "mylapore", name: "Mylapore", shortName: "MYL", location: "Chennai" },
+  { id: "adyar", name: "Adyar", shortName: "ADY", location: "Chennai" },
+  { id: "velachery", name: "Velachery", shortName: "VEL", location: "Chennai" },
+  { id: "annanagar", name: "Anna Nagar", shortName: "ANN", location: "Chennai" },
+  { id: "omr", name: "OMR", shortName: "OMR", location: "Chennai" },
 ];
 
-function App() {
-    const [backendStatus, setBackendStatus] = useState("Checking...");
+const ALL_BRANCHES = "all";
+
+const ORDERS_STORAGE_KEY = "tableturn_demo_orders";
+const BRANCH_MENU_STORAGE_KEY = "tableturn_branch_menu";
+const SELECTED_BRANCH_KEY = "tableturn_selected_branch";
+
+const API_URL =
+  "https://tableturn-backend-staging.onrender.com/api/v1/health";
+
+const NO_IMAGE =
+  "data:image/svg+xml;charset=UTF-8," +
+  encodeURIComponent(`
+    <svg xmlns="http://www.w3.org/2000/svg" width="500" height="350">
+      <rect width="100%" height="100%" fill="#f1f3f5"/>
+      <text x="50%" y="48%" text-anchor="middle"
+        font-family="Arial" font-size="22" fill="#8993a1">
+        Food image unavailable
+      </text>
+      <text x="50%" y="58%" text-anchor="middle"
+        font-family="Arial" font-size="14" fill="#a1aab6">
+        Add image to public/food-images
+      </text>
+    </svg>
+  `);
+
+/* -------------------------------------------------------
+   HELPERS
+------------------------------------------------------- */
+
+function money(value: number): string {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+function gstRate(item: MenuItem | CartLine): number {
+  const parsed = Number(String(item.gst).replace("%", "").trim());
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function isActive(item: MenuItem): boolean {
+  return item.active.trim().toUpperCase() === "Y";
+}
+
+function getBranchName(branchId: string): string {
+  return branches.find((branch) => branch.id === branchId)?.name ?? "T. Nagar";
+}
+
+function readOrders(): Order[] {
+  try {
+    const saved = localStorage.getItem(ORDERS_STORAGE_KEY);
+    if (!saved) return [];
+
+    const parsed = JSON.parse(saved);
+    if (!Array.isArray(parsed)) return [];
+
+    return parsed.map((order: any) => ({
+      ...order,
+      branchId: order.branchId || "tnagar",
+      branchName: order.branchName || "T. Nagar",
+      items: Array.isArray(order.items) ? order.items : [],
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function createInitialBranchMenus(): BranchMenus {
+  const result: BranchMenus = {};
+
+  branches.forEach((branch) => {
+    result[branch.id] = {};
+
+    sourceMenuItems.forEach((item: MenuItem) => {
+      result[branch.id][item.code] = {
+        code: item.code,
+        price: item.price,
+        active: isActive(item),
+      };
+    });
+  });
+
+  return result;
+}
+
+function readBranchMenus(): BranchMenus {
+  const initial = createInitialBranchMenus();
+
+  try {
+    const saved = localStorage.getItem(BRANCH_MENU_STORAGE_KEY);
+    if (!saved) return initial;
+
+    const parsed = JSON.parse(saved);
+    if (!parsed || typeof parsed !== "object") return initial;
+
+    branches.forEach((branch) => {
+      const savedBranch = parsed[branch.id];
+      if (!savedBranch || typeof savedBranch !== "object") return;
+
+      sourceMenuItems.forEach((item: MenuItem) => {
+        const savedItem = savedBranch[item.code];
+        if (!savedItem) return;
+
+        initial[branch.id][item.code] = {
+          code: item.code,
+          price:
+            savedItem.price === null || savedItem.price === ""
+              ? null
+              : Number.isFinite(Number(savedItem.price))
+                ? Number(savedItem.price)
+                : item.price,
+          active: Boolean(savedItem.active),
+        };
+      });
+    });
+
+    return initial;
+  } catch {
+    return initial;
+  }
+}
+
+function readSelectedBranch(): string {
+  try {
+    const saved = localStorage.getItem(SELECTED_BRANCH_KEY);
+
+    if (
+      saved === ALL_BRANCHES ||
+      branches.some((branch) => branch.id === saved)
+    ) {
+      return saved;
+    }
+  } catch {
+    // Use default branch.
+  }
+
+  return "tnagar";
+}
+
+function dateLabel(date: string): string {
+  return new Date(date).toLocaleString("en-IN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function todayDate(): string {
+  return new Date().toLocaleDateString("en-CA");
+}
+
+/* -------------------------------------------------------
+   MAIN APP
+------------------------------------------------------- */
+
+export default function App() {
+  const [page, setPage] = useState<Page>("Dashboard");
+
+  const [selectedBranch, setSelectedBranch] =
+    useState<string>(readSelectedBranch);
+
+  const [branchMenus, setBranchMenus] =
+    useState<BranchMenus>(readBranchMenus);
+
+  const [orders, setOrders] = useState<Order[]>(readOrders);
+
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [category, setCategory] = useState("All");
+  const [search, setSearch] = useState("");
+  const [menuSearch, setMenuSearch] = useState("");
+  const [customer, setCustomer] = useState("");
+  const [phone, setPhone] = useState("");
+
+  // CUSTOMER VALIDATION STATES
+  const [customerNameError, setCustomerNameError] = useState("");
+  const [phoneError, setPhoneError] = useState("");
+
+  const [payment, setPayment] = useState("Cash");
+  const [channel, setChannel] = useState("Dine In");
+  const [backendStatus, setBackendStatus] = useState("Checking");
+  const [notice, setNotice] = useState("");
+  const [printOrder, setPrintOrder] = useState<Order | null>(null);
+  const [printType, setPrintType] = useState<PrintType>("bill");
+  const [showCheckout, setShowCheckout] = useState(false);
+
+  /* -------------------------------------------------------
+     SAVE DATA
+  ------------------------------------------------------- */
 
   useEffect(() => {
-    checkBackendHealth()
-      .then(() => setBackendStatus("Connected"))
-      .catch(() => setBackendStatus("Disconnected"));
+    localStorage.setItem(
+      BRANCH_MENU_STORAGE_KEY,
+      JSON.stringify(branchMenus)
+    );
+  }, [branchMenus]);
+
+  useEffect(() => {
+    localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(orders));
+  }, [orders]);
+
+  useEffect(() => {
+    localStorage.setItem(SELECTED_BRANCH_KEY, selectedBranch);
+  }, [selectedBranch]);
+
+  /* -------------------------------------------------------
+     BACKEND HEALTH CHECK
+  ------------------------------------------------------- */
+
+  useEffect(() => {
+    let mounted = true;
+
+    fetch(API_URL)
+      .then((response) => {
+        if (!response.ok) throw new Error("Backend unavailable");
+        return response.json();
+      })
+      .then(() => {
+        if (mounted) setBackendStatus("Connected");
+      })
+      .catch(() => {
+        if (mounted) setBackendStatus("Offline");
+      });
+
+    return () => {
+      mounted = false;
+    };
   }, []);
-  const [activePage, setActivePage] = useState("Dashboard");
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All");
-  const [channel, setChannel] = useState("Counter");
-  const [placed, setPlaced] = useState("");
-  const [cart, setCart] = useState<Record<string, number>>({});
 
-  const change = (name: string, step: number) =>
-    setCart((old) => ({ ...old, [name]: Math.max(0, (old[name] || 0) + step) }));
+  /* -------------------------------------------------------
+     BRANCH MENU
+  ------------------------------------------------------- */
 
-  const count = dishes.reduce((sum, d) => sum + (cart[d.name] || 0), 0);
-  const total = dishes.reduce((sum, d) => sum + d.price * (cart[d.name] || 0), 0);
-  const shown = dishes.filter(
-    (d) =>
-      (category === "All" || d.category === category) &&
-      d.name.toLowerCase().includes(search.toLowerCase())
+  const currentMenu: MenuItem[] = useMemo(() => {
+    return sourceMenuItems.map((item: MenuItem) => {
+      const branchItem = branchMenus[selectedBranch]?.[item.code];
+
+      if (!branchItem) return item;
+
+      return {
+        ...item,
+        price: branchItem.price,
+        active: branchItem.active ? "Y" : "N",
+      };
+    });
+  }, [branchMenus, selectedBranch]);
+
+  const categories = useMemo(() => {
+    const unique = Array.from(
+      new Set(
+        sourceCategories.filter(
+          (value: string) => value && value !== "All"
+        )
+      )
+    );
+
+    return ["All", ...unique];
+  }, []);
+
+  const filteredMenu = useMemo(() => {
+    return currentMenu.filter((item) => {
+      const matchesCategory =
+        category === "All" || item.category === category;
+
+      const matchesSearch =
+        item.name.toLowerCase().includes(search.toLowerCase()) ||
+        item.code.toLowerCase().includes(search.toLowerCase());
+
+      return matchesCategory && matchesSearch;
+    });
+  }, [currentMenu, category, search]);
+
+  const filteredManagementMenu = useMemo(() => {
+    return currentMenu.filter((item) => {
+      const term = menuSearch.toLowerCase();
+
+      return (
+        item.name.toLowerCase().includes(term) ||
+        item.code.toLowerCase().includes(term) ||
+        item.category.toLowerCase().includes(term)
+      );
+    });
+  }, [currentMenu, menuSearch]);
+
+  /* -------------------------------------------------------
+     BRANCH FILTERED ORDERS
+  ------------------------------------------------------- */
+
+  const branchOrders = useMemo(() => {
+    if (selectedBranch === ALL_BRANCHES) return orders;
+
+    return orders.filter(
+      (order) => order.branchId === selectedBranch
+    );
+  }, [orders, selectedBranch]);
+
+  const todayOrders = branchOrders.filter(
+    (order) => order.createdAt.slice(0, 10) === todayDate()
   );
-  const ordering = activePage === "Dashboard" || activePage === "New Order";
 
-  return (
-    <div className="site">
-      <header>
-        <div className="top">
-          <strong className="logo">TableTurn</strong>
-          <span className="backend-status">
-  Backend: {backendStatus}
-</span>
-          <input
-            type="search"
-            aria-label="Search dishes"
-            placeholder="Search for biryani, dosa, pizza"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              if (!ordering) setActivePage("New Order");
-            }}
-          />
-          <button className="red" onClick={() => setActivePage("New Order")}>New order</button>
+  const todaySales = todayOrders.reduce(
+    (total, order) =>
+      order.status === "Cancelled" ? total : total + order.total,
+    0
+  );
+
+  const pendingOrders = branchOrders.filter(
+    (order) =>
+      order.status === "Received" ||
+      order.status === "Preparing" ||
+      order.status === "Ready"
+  );
+
+  const activeMenuCount =
+    selectedBranch === ALL_BRANCHES
+      ? sourceMenuItems.filter((item: MenuItem) =>
+          branches.some((branch) => {
+            const branchItem = branchMenus[branch.id]?.[item.code];
+            return branchItem?.active && branchItem.price !== null;
+          })
+        ).length
+      : currentMenu.filter(
+          (item) => isActive(item) && item.price !== null
+        ).length;
+
+  /* -------------------------------------------------------
+     CART CALCULATIONS
+  ------------------------------------------------------- */
+
+  const subtotal = cart.reduce(
+    (total, item) => total + item.price * item.quantity,
+    0
+  );
+
+  const gstAmount = cart.reduce(
+    (total, item) =>
+      total + (item.price * item.quantity * item.gst) / 100,
+    0
+  );
+
+  const grandTotal = subtotal + gstAmount;
+
+  const itemCount = cart.reduce(
+    (total, item) => total + item.quantity,
+    0
+  );
+
+  function getQuantity(code: string): number {
+    return cart.find((item) => item.code === code)?.quantity ?? 0;
+  }
+
+  function addToCart(item: MenuItem) {
+    if (selectedBranch === ALL_BRANCHES) {
+      setNotice("Select an individual branch before creating an order.");
+      return;
+    }
+
+    if (!isActive(item) || item.price === null) {
+      setNotice("This item is unavailable in this branch.");
+      return;
+    }
+
+    setCart((previous) => {
+      const existing = previous.find(
+        (line) => line.code === item.code
+      );
+
+      if (existing) {
+        return previous.map((line) =>
+          line.code === item.code
+            ? { ...line, quantity: line.quantity + 1 }
+            : line
+        );
+      }
+
+      return [
+        ...previous,
+        {
+          code: item.code,
+          name: item.name,
+          price: item.price!,
+          gst: gstRate(item),
+          quantity: 1,
+        },
+      ];
+    });
+  }
+
+  function changeQuantity(code: string, change: number) {
+    setCart((previous) =>
+      previous
+        .map((item) =>
+          item.code === code
+            ? { ...item, quantity: item.quantity + change }
+            : item
+        )
+        .filter((item) => item.quantity > 0)
+    );
+  }
+
+  /* -------------------------------------------------------
+     BRANCH SWITCHING
+  ------------------------------------------------------- */
+
+  function changeBranch(branchId: string) {
+    setSelectedBranch(branchId);
+    setCart([]);
+    setCustomer("");
+    setPhone("");
+    setCustomerNameError("");
+    setPhoneError("");
+    setSearch("");
+    setMenuSearch("");
+    setCategory("All");
+    setShowCheckout(false);
+
+    setNotice(
+      branchId === ALL_BRANCHES
+        ? "Showing combined information for all branches."
+        : `Switched to ${getBranchName(branchId)} branch.`
+    );
+  }
+
+  /* -------------------------------------------------------
+     BRANCH PRICE AND AVAILABILITY MANAGEMENT
+  ------------------------------------------------------- */
+
+  function updateBranchPrice(code: string, rawValue: string) {
+    if (selectedBranch === ALL_BRANCHES) return;
+
+    const newPrice =
+      rawValue.trim() === "" ? null : Number(rawValue);
+
+    if (
+      newPrice !== null &&
+      (!Number.isFinite(newPrice) || newPrice < 0)
+    ) {
+      return;
+    }
+
+    setBranchMenus((previous) => ({
+      ...previous,
+      [selectedBranch]: {
+        ...previous[selectedBranch],
+        [code]: {
+          ...previous[selectedBranch][code],
+          code,
+          price: newPrice,
+        },
+      },
+    }));
+  }
+
+  function toggleMenuItem(code: string) {
+    if (selectedBranch === ALL_BRANCHES) {
+      setNotice("Select a branch to change item availability.");
+      return;
+    }
+
+    setBranchMenus((previous) => {
+      const existing = previous[selectedBranch][code];
+
+      return {
+        ...previous,
+        [selectedBranch]: {
+          ...previous[selectedBranch],
+          [code]: {
+            ...existing,
+            active: !existing.active,
+          },
+        },
+      };
+    });
+
+    setNotice("Branch menu availability updated.");
+  }
+
+  /* -------------------------------------------------------
+     PRINT FUNCTIONS
+  ------------------------------------------------------- */
+
+  function printReceipt(
+    order: Order,
+    type: "token" | "bill" | "kitchen"
+  ) {
+    setPrintOrder(order);
+    setPrintType(type);
+
+    setTimeout(() => {
+      window.print();
+    }, 300);
+  }
+
+  function printDayClose() {
+    setPrintOrder(null);
+    setPrintType("dayclose");
+
+    setTimeout(() => {
+      window.print();
+    }, 300);
+  }
+
+  /* -------------------------------------------------------
+     CUSTOMER DETAILS VALIDATION
+  ------------------------------------------------------- */
+
+  function validateCustomerDetails(): boolean {
+    let valid = true;
+
+    const trimmedName = customer.trim();
+    const cleanedPhone = phone.replace(/\D/g, "");
+
+    if (!trimmedName) {
+      setCustomerNameError("Customer name is required.");
+      valid = false;
+    } else if (trimmedName.length < 2) {
+      setCustomerNameError("Please enter a valid customer name.");
+      valid = false;
+    } else {
+      setCustomerNameError("");
+    }
+
+    if (!cleanedPhone) {
+      setPhoneError("Phone number is required.");
+      valid = false;
+    } else if (cleanedPhone.length !== 10) {
+      setPhoneError("Enter a valid 10-digit phone number.");
+      valid = false;
+    } else {
+      setPhoneError("");
+    }
+
+    return valid;
+  }
+
+  /* -------------------------------------------------------
+     CREATE ORDER
+  ------------------------------------------------------- */
+
+  function createOrder() {
+    if (!validateCustomerDetails()) {
+      setShowCheckout(false);
+      return;
+    }
+
+    if (selectedBranch === ALL_BRANCHES) {
+      setNotice("Please select an individual branch first.");
+      return;
+    }
+
+    if (cart.length === 0) {
+      setNotice("Please add at least one item.");
+      return;
+    }
+
+    const now = new Date();
+
+    const branchTodayOrders = orders.filter(
+      (order) =>
+        order.branchId === selectedBranch &&
+        order.createdAt.slice(0, 10) === todayDate()
+    );
+
+    const newOrder: Order = {
+      id: `ORD-${Date.now()}`,
+      token: String(branchTodayOrders.length + 1).padStart(3, "0"),
+      branchId: selectedBranch,
+      branchName: getBranchName(selectedBranch),
+      customer: customer.trim(),
+      phone: phone.replace(/\D/g, ""),
+      items: cart.map((item) => ({ ...item })),
+      subtotal,
+      gstAmount,
+      total: grandTotal,
+      payment,
+      status: "Received",
+      channel,
+      createdAt: now.toISOString(),
+    };
+
+    setOrders((previous) => [newOrder, ...previous]);
+    setCart([]);
+    setCustomer("");
+    setPhone("");
+    setCustomerNameError("");
+    setPhoneError("");
+    setShowCheckout(false);
+    setNotice(`Order ${newOrder.id} created successfully.`);
+    setPrintOrder(newOrder);
+    setPrintType("token");
+
+    setTimeout(() => window.print(), 500);
+  }
+
+  /* -------------------------------------------------------
+     ORDER STATUS
+  ------------------------------------------------------- */
+
+  function updateOrderStatus(id: string, status: string) {
+    setOrders((previous) =>
+      previous.map((order) =>
+        order.id === id ? { ...order, status } : order
+      )
+    );
+
+    setNotice(`Order status updated to ${status}.`);
+  }
+
+  /* -------------------------------------------------------
+     NAVIGATION
+  ------------------------------------------------------- */
+
+  const navigation: {
+    heading: string;
+    items: { name: Page; icon: string }[];
+  }[] = [
+    {
+      heading: "OVERVIEW",
+      items: [{ name: "Dashboard", icon: "▦" }],
+    },
+    {
+      heading: "OPERATIONS",
+      items: [
+        { name: "New Order", icon: "＋" },
+        { name: "Orders", icon: "▤" },
+        { name: "Kitchen Display", icon: "♨" },
+      ],
+    },
+    {
+      heading: "FESTIVAL MANAGEMENT",
+      items: [{ name: "Pongal Bookings", icon: "🌾" }],
+    },
+    {
+      heading: "MANAGEMENT",
+      items: [
+        { name: "Menu Management", icon: "☷" },
+        { name: "Reports", icon: "▥" },
+      ],
+    },
+  ];
+
+  function navigate(nextPage: Page) {
+    setPage(nextPage);
+    setNotice("");
+  }
+
+  /* -------------------------------------------------------
+     COMMON COMPONENTS
+  ------------------------------------------------------- */
+
+  function StatCard({
+    label,
+    value,
+    note,
+    icon,
+  }: {
+    label: string;
+    value: string;
+    note: string;
+    icon: string;
+  }) {
+    return (
+      <div className="stat-card">
+        <div className="stat-top">
+          <span>{label}</span>
+          <span className="stat-icon">{icon}</span>
         </div>
-        <nav>
-          {pages.map((page) => (
-            <button
-              key={page}
-              aria-current={activePage === page ? "page" : undefined}
-              onClick={() => setActivePage(page)}
-            >
-              {page}
-            </button>
-          ))}
-        </nav>
-      </header>
+        <strong className="stat-value">{value}</strong>
+        <span className="stat-note">{note}</span>
+      </div>
+    );
+  }
 
-      <div className={ordering ? "layout" : "layout wide"}>
-      <main>
-        {activePage === "Dashboard" && (
-          <>
-            <section className="banner">
-              <div>
-                <h1>Today at your restaurant</h1>
-                <p>Pick dishes below to start an order.</p>
-              </div>
-            </section>
-            <div className="stats">
-              {["Total orders", "Revenue", "Active orders", "Kitchen queue"].map((title) => (
-                <div key={title}>{title}<b>—</b></div>
-              ))}
-            </div>
-          </>
-        )}
+  function StatusPill({ status }: { status: string }) {
+    return (
+      <span
+        className={`status-pill ${status
+          .toLowerCase()
+          .replace(/\s+/g, "-")}`}
+      >
+        {status}
+      </span>
+    );
+  }
 
-        {activePage === "New Order" && (
-          <div className="chips">
-            {channels.map((name) => (
-              <button key={name} aria-pressed={channel === name} onClick={() => setChannel(name)}>
-                {name}
-              </button>
-            ))}
+  function EmptyState({
+    title,
+    message,
+  }: {
+    title: string;
+    message: string;
+  }) {
+    return (
+      <div className="empty-state">
+        <div className="empty-state-icon">▤</div>
+        <strong>{title}</strong>
+        <p>{message}</p>
+      </div>
+    );
+  }
+
+  /* -------------------------------------------------------
+     DASHBOARD
+  ------------------------------------------------------- */
+
+  function DashboardPage() {
+    return (
+      <>
+        <div className="page-heading">
+          <div>
+            <div className="eyebrow">OVERVIEW</div>
+            <h1>Dashboard</h1>
+            <p>
+              {selectedBranch === ALL_BRANCHES
+                ? "Combined performance across all six branches."
+                : `${getBranchName(selectedBranch)} branch overview.`}
+            </p>
           </div>
-        )}
 
-        {ordering ? (
-          <>
-            <h2>What’s on the order?</h2>
-            <div className="categories">
-              {categories.map((name) => (
-                <button key={name} aria-pressed={category === name} onClick={() => setCategory(name)}>
-                  {name}
+          <button
+            className="primary-button"
+            onClick={() => navigate("New Order")}
+          >
+            + Create New Order
+          </button>
+        </div>
+
+        <div className="stats-grid">
+          <StatCard
+            label="Today's Orders"
+            value={String(todayOrders.length)}
+            note="Orders received today"
+            icon="▤"
+          />
+          <StatCard
+            label="Today's Sales"
+            value={money(todaySales)}
+            note="Total sales today"
+            icon="₹"
+          />
+          <StatCard
+            label="Pending Orders"
+            value={String(pendingOrders.length)}
+            note="Orders in progress"
+            icon="◷"
+          />
+          <StatCard
+            label="Active Menu Items"
+            value={String(activeMenuCount)}
+            note="Available menu items"
+            icon="☷"
+          />
+        </div>
+
+        <div className="dashboard-grid">
+          <section className="panel">
+            <div className="panel-heading">
+              <div>
+                <h2>Recent Orders</h2>
+                <p>Latest orders for the selected view</p>
+              </div>
+
+              <button
+                className="text-button"
+                onClick={() => navigate("Orders")}
+              >
+                View All
+              </button>
+            </div>
+
+            {branchOrders.length === 0 ? (
+              <EmptyState
+                title="No orders yet"
+                message="New orders will appear here."
+              />
+            ) : (
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>ORDER</th>
+                      {selectedBranch === ALL_BRANCHES && <th>BRANCH</th>}
+                      <th>CUSTOMER</th>
+                      <th>TIME</th>
+                      <th>AMOUNT</th>
+                      <th>STATUS</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {branchOrders.slice(0, 7).map((order) => (
+                      <tr key={order.id}>
+                        <td className="strong-cell">
+                          {order.id}
+                          <span className="table-sub">
+                            Token #{order.token}
+                          </span>
+                        </td>
+
+                        {selectedBranch === ALL_BRANCHES && (
+                          <td>{order.branchName}</td>
+                        )}
+
+                        <td>{order.customer}</td>
+                        <td>{dateLabel(order.createdAt)}</td>
+                        <td className="strong-cell">
+                          {money(order.total)}
+                        </td>
+                        <td>
+                          <StatusPill status={order.status} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="panel quick-panel">
+            <div className="panel-heading">
+              <div>
+                <h2>Quick Actions</h2>
+                <p>Manage restaurant operations</p>
+              </div>
+            </div>
+
+            <button
+              className="quick-action"
+              onClick={() => navigate("New Order")}
+            >
+              <span className="quick-icon red">＋</span>
+              <span>
+                <strong>New Order</strong>
+                <small>Create a customer order</small>
+              </span>
+              <b>›</b>
+            </button>
+
+            <button
+              className="quick-action"
+              onClick={() => navigate("Kitchen Display")}
+            >
+              <span className="quick-icon orange">♨</span>
+              <span>
+                <strong>Kitchen Display</strong>
+                <small>Track kitchen preparation</small>
+              </span>
+              <b>›</b>
+            </button>
+
+            <button
+              className="quick-action"
+              onClick={() => navigate("Menu Management")}
+            >
+              <span className="quick-icon blue">☷</span>
+              <span>
+                <strong>Manage Menu</strong>
+                <small>Update prices and availability</small>
+              </span>
+              <b>›</b>
+            </button>
+
+            <button
+              className="quick-action"
+              onClick={() => navigate("Pongal Bookings")}
+            >
+              <span className="quick-icon orange">🌾</span>
+              <span>
+                <strong>Pongal Special</strong>
+                <small>Manage festival bookings</small>
+              </span>
+              <b>›</b>
+            </button>
+
+            <div className="info-banner">
+              <span>ⓘ</span>
+              <div>
+                <strong>Centralized Branch Management</strong>
+                <p>
+                  Select a branch from the sidebar to manage its
+                  menu, prices, availability and orders independently.
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </>
+    );
+  }
+
+  /* -------------------------------------------------------
+     NEW ORDER PAGE
+  ------------------------------------------------------- */
+
+  function NewOrderPage() {
+    if (selectedBranch === ALL_BRANCHES) {
+      return (
+        <>
+          <div className="page-heading">
+            <div>
+              <div className="eyebrow">OPERATIONS</div>
+              <h1>New Order</h1>
+              <p>Create an order for a specific branch.</p>
+            </div>
+          </div>
+
+          <section className="panel">
+            <EmptyState
+              title="Select a branch"
+              message="Choose an individual branch from the sidebar before creating an order."
+            />
+          </section>
+        </>
+      );
+    }
+
+    return (
+      <>
+        <div className="page-heading">
+          <div>
+            <div className="eyebrow">OPERATIONS</div>
+            <h1>New Order</h1>
+            <p>Create an order for {getBranchName(selectedBranch)}.</p>
+          </div>
+
+          <span className="order-page-tag">
+            {getBranchName(selectedBranch)} Branch
+          </span>
+        </div>
+
+        <div className="order-layout">
+          <section className="menu-section">
+            <div className="menu-toolbar">
+              <div className="search-box">
+                <span>⌕</span>
+                <input
+                  placeholder="Search menu items..."
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+
+                {search && (
+                  <button onClick={() => setSearch("")}>×</button>
+                )}
+              </div>
+
+              <span className="result-count">
+                {filteredMenu.length} items
+              </span>
+            </div>
+
+            <div className="category-strip">
+              {categories.map((value) => (
+                <button
+                  key={value}
+                  className={`category-chip ${
+                    category === value ? "active" : ""
+                  }`}
+                  onClick={() => setCategory(value)}
+                >
+                  {value === "All" ? "All Items" : value}
                 </button>
               ))}
             </div>
 
-            <h2>Popular dishes (sample menu)</h2>
-            <div className="dishes">
-              {shown.map((d) => (
-                <article key={d.name}>
-                  <div className="photo">
-                    {d.photo ? <img src={d.photo} alt={d.name} /> : <span aria-hidden="true">{d.name[0]}</span>}
-                    {cart[d.name] ? (
-                      <div className="qty">
-                        <button aria-label={`Remove ${d.name}`} onClick={() => change(d.name, -1)}>−</button>
-                        {cart[d.name]}
-                        <button aria-label={`Add ${d.name}`} onClick={() => change(d.name, 1)}>+</button>
+            {filteredMenu.length === 0 ? (
+              <section className="panel">
+                <EmptyState
+                  title="No menu items found"
+                  message="Try a different search or category."
+                />
+              </section>
+            ) : (
+              <div className="menu-grid">
+                {filteredMenu.map((item, index) => {
+                  const available =
+                    isActive(item) && item.price !== null;
+
+                  return (
+                    <article
+                      className="menu-card"
+                      key={`${item.code}-${index}`}
+                    >
+                      <div className="menu-image-wrap">
+                        <img
+                          src={item.image || NO_IMAGE}
+                          alt={item.name}
+                          onError={(event) => {
+                            event.currentTarget.src = NO_IMAGE;
+                          }}
+                        />
+
+                        <span className="veg-indicator">
+                          <i />
+                          VEG
+                        </span>
                       </div>
-                    ) : (
-                      <button className="add" onClick={() => change(d.name, 1)}>Add</button>
-                    )}
-                  </div>
-                  <h3>{d.name}</h3>
-                  <p>₹{d.price} · {d.category}</p>
-                </article>
-              ))}
+
+                      <div className="menu-card-body">
+                        <div className="menu-category">
+                          {item.category}
+                        </div>
+
+                        <h3>{item.name}</h3>
+
+                        <div className="menu-card-bottom">
+                          <div>
+                            <strong>
+                              {item.price === null
+                                ? "Price unavailable"
+                                : money(item.price)}
+                            </strong>
+                            <small>GST {item.gst}%</small>
+                          </div>
+
+                          <button
+                            className="add-button"
+                            disabled={!available}
+                            onClick={() => addToCart(item)}
+                          >
+                            {available
+                              ? getQuantity(item.code) > 0
+                                ? `Added (${getQuantity(item.code)})`
+                                : "+ Add"
+                              : "Unavailable"}
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <aside className="cart-panel">
+            <div className="cart-heading">
+              <div>
+                <h2>Current Order</h2>
+                <p>
+                  {getBranchName(selectedBranch)} · {itemCount} items
+                </p>
+              </div>
+              <span className="cart-icon">🛒</span>
             </div>
-            {shown.length === 0 && <p>No dishes match your search.</p>}
-          </>
+
+            <label className="field-label">CUSTOMER NAME *</label>
+            <input
+              className="form-input"
+              type="text"
+              placeholder="Enter customer name"
+              value={customer}
+              onChange={(event) => {
+                setCustomer(event.target.value);
+                setCustomerNameError("");
+              }}
+            />
+
+            {customerNameError && (
+              <p className="validation-error">
+                {customerNameError}
+              </p>
+            )}
+
+            <label className="field-label">PHONE NUMBER *</label>
+            <input
+              className="form-input"
+              type="tel"
+              placeholder="Enter 10-digit phone number"
+              value={phone}
+              maxLength={10}
+              onChange={(event) => {
+                const value = event.target.value
+                  .replace(/\D/g, "")
+                  .slice(0, 10);
+
+                setPhone(value);
+                setPhoneError("");
+              }}
+            />
+
+            {phoneError && (
+              <p className="validation-error">
+                {phoneError}
+              </p>
+            )}
+
+            <label className="field-label">ORDER TYPE</label>
+            <select
+              className="form-input"
+              value={channel}
+              onChange={(event) => setChannel(event.target.value)}
+            >
+              <option>Dine In</option>
+              <option>Takeaway</option>
+              <option>Parcel</option>
+            </select>
+
+            <div className="cart-items">
+              {cart.length === 0 ? (
+                <div className="empty-cart">
+                  <div>🛒</div>
+                  <strong>Your cart is empty</strong>
+                  <span>Add menu items to start an order.</span>
+                </div>
+              ) : (
+                cart.map((item) => (
+                  <div className="cart-line" key={item.code}>
+                    <div className="cart-line-info">
+                      <strong>{item.name}</strong>
+                      <span>
+                        {money(item.price)} × {item.quantity}
+                      </span>
+                    </div>
+
+                    <div className="quantity-control">
+                      <button onClick={() => changeQuantity(item.code, -1)}>
+                        −
+                      </button>
+                      <span>{item.quantity}</span>
+                      <button onClick={() => changeQuantity(item.code, 1)}>
+                        +
+                      </button>
+                    </div>
+
+                    <strong className="line-total">
+                      {money(item.price * item.quantity)}
+                    </strong>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="cart-summary">
+              <div>
+                <span>Subtotal</span>
+                <strong>{money(subtotal)}</strong>
+              </div>
+              <div>
+                <span>GST</span>
+                <strong>{money(gstAmount)}</strong>
+              </div>
+              <div className="grand-total">
+                <span>Total</span>
+                <strong>{money(grandTotal)}</strong>
+              </div>
+            </div>
+
+            <button
+              className="primary-button checkout-button"
+              disabled={cart.length === 0}
+              onClick={() => {
+                if (validateCustomerDetails()) {
+                  setShowCheckout(true);
+                }
+              }}
+            >
+              Proceed to Checkout
+            </button>
+
+            <p className="cart-disclaimer">
+              Order will be saved under {getBranchName(selectedBranch)}.
+            </p>
+          </aside>
+        </div>
+      </>
+    );
+  }
+
+  /* -------------------------------------------------------
+     ORDERS PAGE
+  ------------------------------------------------------- */
+
+  function OrdersPage() {
+    return (
+      <>
+        <div className="page-heading">
+          <div>
+            <div className="eyebrow">OPERATIONS</div>
+            <h1>Orders</h1>
+            <p>
+              {selectedBranch === ALL_BRANCHES
+                ? "Orders from all six branches."
+                : `Orders from ${getBranchName(selectedBranch)}.`}
+            </p>
+          </div>
+
+          <button
+            className="primary-button"
+            onClick={() => navigate("New Order")}
+            disabled={selectedBranch === ALL_BRANCHES}
+          >
+            + New Order
+          </button>
+        </div>
+
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <h2>Order History</h2>
+              <p>{branchOrders.length} total orders</p>
+            </div>
+          </div>
+
+          {branchOrders.length === 0 ? (
+            <EmptyState
+              title="No orders found"
+              message="Orders created for this branch will appear here."
+            />
+          ) : (
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ORDER ID</th>
+                    {selectedBranch === ALL_BRANCHES && <th>BRANCH</th>}
+                    <th>CUSTOMER</th>
+                    <th>ITEMS</th>
+                    <th>DATE</th>
+                    <th>PAYMENT</th>
+                    <th>AMOUNT</th>
+                    <th>STATUS</th>
+                    <th>ACTIONS</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {branchOrders.map((order) => (
+                    <tr key={order.id}>
+                      <td className="strong-cell">
+                        {order.id}
+                        <span className="table-sub">
+                          Token #{order.token}
+                        </span>
+                      </td>
+
+                      {selectedBranch === ALL_BRANCHES && (
+                        <td>{order.branchName}</td>
+                      )}
+
+                      <td>{order.customer}</td>
+                      <td>
+                        {order.items.reduce(
+                          (sum, item) => sum + item.quantity,
+                          0
+                        )}
+                      </td>
+                      <td>{dateLabel(order.createdAt)}</td>
+                      <td>{order.payment}</td>
+                      <td className="strong-cell">
+                        {money(order.total)}
+                      </td>
+                      <td>
+                        <StatusPill status={order.status} />
+                      </td>
+                      <td>
+                        <div className="table-actions">
+                          <button onClick={() => printReceipt(order, "token")}>
+                            Token
+                          </button>
+                          <button onClick={() => printReceipt(order, "bill")}>
+                            Bill
+                          </button>
+                          <button onClick={() => printReceipt(order, "kitchen")}>
+                            Kitchen
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </>
+    );
+  }
+
+  /* -------------------------------------------------------
+     KITCHEN DISPLAY
+  ------------------------------------------------------- */
+
+  function KitchenPage() {
+    const kitchenOrders = branchOrders.filter(
+      (order) =>
+        order.status === "Received" ||
+        order.status === "Preparing" ||
+        order.status === "Ready"
+    );
+
+    return (
+      <>
+        <div className="page-heading">
+          <div>
+            <div className="eyebrow">OPERATIONS</div>
+            <h1>Kitchen Display</h1>
+            <p>
+              {selectedBranch === ALL_BRANCHES
+                ? "Kitchen tickets across all branches."
+                : `${getBranchName(selectedBranch)} kitchen tickets.`}
+            </p>
+          </div>
+
+          <span className="live-indicator">
+            <i />
+            LIVE ORDER VIEW
+          </span>
+        </div>
+
+        <div className="kitchen-summary">
+          <div>
+            <strong>
+              {kitchenOrders.filter((order) => order.status === "Received").length}
+            </strong>
+            <span>New Orders</span>
+          </div>
+          <div>
+            <strong>
+              {kitchenOrders.filter((order) => order.status === "Preparing").length}
+            </strong>
+            <span>Preparing</span>
+          </div>
+          <div>
+            <strong>
+              {kitchenOrders.filter((order) => order.status === "Ready").length}
+            </strong>
+            <span>Ready</span>
+          </div>
+        </div>
+
+        {kitchenOrders.length === 0 ? (
+          <section className="panel">
+            <EmptyState
+              title="No active kitchen orders"
+              message="New orders will appear here."
+            />
+          </section>
         ) : (
-          <div className="soon">
-            <h2>{activePage}</h2>
-            <p>This module is still being developed.</p>
+          <div className="kitchen-grid">
+            {kitchenOrders.map((order) => (
+              <article className="kitchen-ticket" key={order.id}>
+                <div className="ticket-top">
+                  <div>
+                    <div className="ticket-label">TOKEN NUMBER</div>
+                    <h2>#{order.token}</h2>
+                  </div>
+                  <StatusPill status={order.status} />
+                </div>
+
+                <div className="ticket-customer">{order.customer}</div>
+                <div className="ticket-time">
+                  {order.branchName} · {dateLabel(order.createdAt)}
+                </div>
+
+                <div className="ticket-items">
+                  {order.items.map((item, index) => (
+                    <div key={`${item.code}-${index}`}>
+                      <strong>{item.quantity} ×</strong>
+                      <span>{item.name}</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="ticket-footer">
+                  <strong>{money(order.total)}</strong>
+
+                  <div className="table-actions">
+                    <button onClick={() => printReceipt(order, "kitchen")}>
+                      Print Ticket
+                    </button>
+
+                    <select
+                      value={order.status}
+                      onChange={(event) =>
+                        updateOrderStatus(order.id, event.target.value)
+                      }
+                    >
+                      <option>Received</option>
+                      <option>Preparing</option>
+                      <option>Ready</option>
+                      <option>Completed</option>
+                      <option>Cancelled</option>
+                    </select>
+                  </div>
+                </div>
+              </article>
+            ))}
           </div>
         )}
-      </main>
+      </>
+    );
+  }
 
-      {ordering && (
-        <aside className="order">
-          <h2>Current order</h2>
-          <p>{channel}</p>
-          {dishes.filter((d) => cart[d.name]).map((d) => (
-            <div className="line" key={d.name}>
-              <span>{d.name}</span>
-              <div>
-                <button aria-label={`Remove ${d.name}`} onClick={() => change(d.name, -1)}>−</button>
-                {cart[d.name]}
-                <button aria-label={`Add ${d.name}`} onClick={() => change(d.name, 1)}>+</button>
-              </div>
-              <b>₹{d.price * cart[d.name]}</b>
+  /* -------------------------------------------------------
+     MENU MANAGEMENT
+  ------------------------------------------------------- */
+
+  function MenuManagementPage() {
+    return (
+      <>
+        <div className="page-heading">
+          <div>
+            <div className="eyebrow">MANAGEMENT</div>
+            <h1>Menu Management</h1>
+            <p>Manage menu prices and availability by branch.</p>
+          </div>
+
+          <span className="order-page-tag">
+            {selectedBranch === ALL_BRANCHES
+              ? "All Branches"
+              : `${getBranchName(selectedBranch)} Branch`}
+          </span>
+        </div>
+
+        <div className="info-banner">
+          <span>ⓘ</span>
+          <div>
+            <strong>Branch-specific menu settings</strong>
+            <p>
+              Every branch has independent prices and availability.
+              Select an individual branch from the sidebar to edit its menu.
+              Changes are saved in this browser.
+            </p>
+          </div>
+        </div>
+
+        <section className="panel">
+          <div className="menu-management-toolbar">
+            <div className="search-box">
+              <span>⌕</span>
+              <input
+                placeholder="Search item name, code or category..."
+                value={menuSearch}
+                onChange={(event) => setMenuSearch(event.target.value)}
+              />
+            </div>
+
+            <span className="result-count">
+              {filteredManagementMenu.length} items
+            </span>
+          </div>
+
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>ITEM CODE</th>
+                  <th>ITEM NAME</th>
+                  <th>CATEGORY</th>
+                  <th>PRICE (₹)</th>
+                  <th>GST</th>
+                  <th>AVAILABILITY</th>
+                  <th>UPDATE</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {filteredManagementMenu.map((item, index) => (
+                  <tr key={`${item.code}-${index}`}>
+                    <td>{item.code}</td>
+                    <td className="strong-cell">{item.name}</td>
+                    <td>{item.category}</td>
+
+                    <td>
+                      {selectedBranch === ALL_BRANCHES ? (
+                        <span>Select branch</span>
+                      ) : (
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={item.price ?? ""}
+                          aria-label={`Price for ${item.name}`}
+                          onChange={(event) =>
+                            updateBranchPrice(item.code, event.target.value)
+                          }
+                          style={{
+                            width: "95px",
+                            padding: "7px",
+                            border: "1px solid #e4e8ed",
+                            borderRadius: "5px",
+                          }}
+                        />
+                      )}
+                    </td>
+
+                    <td>{item.gst}%</td>
+
+                    <td>
+                      {selectedBranch === ALL_BRANCHES ? (
+                        <span>Branch-specific</span>
+                      ) : (
+                        <StatusPill
+                          status={isActive(item) ? "Active" : "Inactive"}
+                        />
+                      )}
+                    </td>
+
+                    <td>
+                      <button
+                        className={`availability-button ${
+                          isActive(item) ? "turn-off" : "turn-on"
+                        }`}
+                        disabled={selectedBranch === ALL_BRANCHES}
+                        onClick={() => toggleMenuItem(item.code)}
+                      >
+                        {isActive(item) ? "Disable" : "Enable"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </>
+    );
+  }
+
+  /* -------------------------------------------------------
+     REPORTS
+  ------------------------------------------------------- */
+
+  function ReportsPage() {
+    const completedOrders = branchOrders.filter(
+      (order) => order.status === "Completed"
+    );
+
+    const completedSales = completedOrders.reduce(
+      (sum, order) => sum + order.total,
+      0
+    );
+
+    const totalItemsSold = branchOrders.reduce(
+      (sum, order) =>
+        sum +
+        order.items.reduce(
+          (itemSum, item) => itemSum + item.quantity,
+          0
+        ),
+      0
+    );
+
+    const branchSales = branches.map((branch) => {
+      const branchOrderList = orders.filter(
+        (order) => order.branchId === branch.id
+      );
+
+      return {
+        ...branch,
+        count: branchOrderList.length,
+        sales: branchOrderList
+          .filter((order) => order.status !== "Cancelled")
+          .reduce((sum, order) => sum + order.total, 0),
+      };
+    });
+
+    return (
+      <>
+        <div className="page-heading">
+          <div>
+            <div className="eyebrow">MANAGEMENT</div>
+            <h1>Reports</h1>
+            <p>
+              {selectedBranch === ALL_BRANCHES
+                ? "Combined business performance."
+                : `${getBranchName(selectedBranch)} performance.`}
+            </p>
+          </div>
+
+          <button className="primary-button" onClick={printDayClose}>
+            Download Day Close Sheet
+          </button>
+        </div>
+
+        <div className="stats-grid">
+          <StatCard
+            label="Total Orders"
+            value={String(branchOrders.length)}
+            note="Orders recorded"
+            icon="▤"
+          />
+          <StatCard
+            label="Total Sales"
+            value={money(
+              branchOrders
+                .filter((order) => order.status !== "Cancelled")
+                .reduce((sum, order) => sum + order.total, 0)
+            )}
+            note="Excluding cancelled orders"
+            icon="₹"
+          />
+          <StatCard
+            label="Completed Sales"
+            value={money(completedSales)}
+            note="Completed orders only"
+            icon="✓"
+          />
+          <StatCard
+            label="Items Sold"
+            value={String(totalItemsSold)}
+            note="Total item quantities"
+            icon="☷"
+          />
+        </div>
+
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <h2>Branch Performance</h2>
+              <p>Order and sales summary for all six branches</p>
+            </div>
+          </div>
+
+          <div className="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>BRANCH</th>
+                  <th>LOCATION</th>
+                  <th>TOTAL ORDERS</th>
+                  <th>TOTAL SALES</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {branchSales.map((branch) => (
+                  <tr key={branch.id}>
+                    <td className="strong-cell">{branch.name}</td>
+                    <td>{branch.location}</td>
+                    <td>{branch.count}</td>
+                    <td className="strong-cell">{money(branch.sales)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="panel" style={{ marginTop: "20px" }}>
+          <div className="panel-heading">
+            <div>
+              <h2>Order Summary</h2>
+              <p>Orders included in the selected report</p>
+            </div>
+          </div>
+
+          {branchOrders.length === 0 ? (
+            <EmptyState
+              title="No report data yet"
+              message="Create orders to generate sales reports."
+            />
+          ) : (
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ORDER</th>
+                    {selectedBranch === ALL_BRANCHES && <th>BRANCH</th>}
+                    <th>DATE</th>
+                    <th>PAYMENT</th>
+                    <th>AMOUNT</th>
+                    <th>STATUS</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {branchOrders.map((order) => (
+                    <tr key={order.id}>
+                      <td className="strong-cell">{order.id}</td>
+                      {selectedBranch === ALL_BRANCHES && (
+                        <td>{order.branchName}</td>
+                      )}
+                      <td>{dateLabel(order.createdAt)}</td>
+                      <td>{order.payment}</td>
+                      <td>{money(order.total)}</td>
+                      <td>
+                        <StatusPill status={order.status} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </>
+    );
+  }
+
+  /* -------------------------------------------------------
+     PRINT DOCUMENTS
+  ------------------------------------------------------- */
+
+  function Receipt() {
+    if (printType !== "dayclose" && !printOrder) return null;
+
+    const order = printOrder;
+
+    const reportOrders = todayOrders;
+
+    const validOrders = reportOrders.filter(
+      (item) => item.status !== "Cancelled"
+    );
+
+    const cashSales = validOrders
+      .filter((item) => item.payment === "Cash")
+      .reduce((sum, item) => sum + item.total, 0);
+
+    const upiSales = validOrders
+      .filter((item) => item.payment === "UPI")
+      .reduce((sum, item) => sum + item.total, 0);
+
+    const cardSales = validOrders
+      .filter((item) => item.payment === "Card")
+      .reduce((sum, item) => sum + item.total, 0);
+
+    const cancelledOrders = reportOrders.filter(
+      (item) => item.status === "Cancelled"
+    );
+
+    const cancelledAmount = cancelledOrders.reduce(
+      (sum, item) => sum + item.total,
+      0
+    );
+
+    const totalSales = cashSales + upiSales + cardSales;
+
+    const outletName =
+      selectedBranch === ALL_BRANCHES
+        ? "All Branches"
+        : getBranchName(selectedBranch);
+
+    return (
+      <div className="print-sheet">
+
+        {/* DAY CLOSE SHEET */}
+
+        {printType === "dayclose" && (
+          <div className="receipt bill-receipt day-close-receipt">
+            <h2>ANNAPOORNA TIFFIN & MEALS</h2>
+            <h3>Shree Annapoorna Foods Pvt. Ltd.</h3>
+            <p>42, Usman Road, T. Nagar, Chennai 600017</p>
+            <p>GSTIN: 33XXXXX0000X1ZX</p>
+            <p>FSSAI Lic. No.: 1241XXXXXXXXXX</p>
+
+            <hr />
+
+            <h1>DAY CLOSE SHEET</h1>
+
+            <div className="receipt-line">
+              <span>Outlet:</span>
+              <strong>{outletName}</strong>
+            </div>
+
+            <div className="receipt-line">
+              <span>Business Date:</span>
+              <strong>{todayDate()}</strong>
+            </div>
+
+            <div className="receipt-line">
+              <span>Opened By:</span>
+              <strong>________________</strong>
+            </div>
+
+            <div className="receipt-line">
+              <span>Closed By:</span>
+              <strong>________________</strong>
+            </div>
+
+            <hr />
+
+            <h3>SALES SUMMARY</h3>
+
+            <div className="receipt-line">
+              <span>Cash Sales</span>
+              <strong>{money(cashSales)}</strong>
+            </div>
+
+            <div className="receipt-line">
+              <span>UPI Sales</span>
+              <strong>{money(upiSales)}</strong>
+            </div>
+
+            <div className="receipt-line">
+              <span>Card Sales</span>
+              <strong>{money(cardSales)}</strong>
+            </div>
+
+            <div className="receipt-line">
+              <span>AC Hall Bills</span>
+              <strong>________________</strong>
+            </div>
+
+            <div className="receipt-line">
+              <span>Refunds</span>
+              <strong>Not recorded</strong>
+            </div>
+
+            <div className="receipt-line">
+              <span>Cancelled Orders</span>
+              <strong>{cancelledOrders.length}</strong>
+            </div>
+
+            <div className="receipt-line">
+              <span>Cancelled Amount</span>
+              <strong>{money(cancelledAmount)}</strong>
+            </div>
+
+            <hr />
+
+            <div className="receipt-total receipt-grand">
+              <span>Total Sales</span>
+              <strong>{money(totalSales)}</strong>
+            </div>
+
+            <p>Total Orders: {reportOrders.length}</p>
+
+            <hr />
+
+            <h3>SOLD-OUT ITEMS / TIME</h3>
+
+            <p>1. __________________________________</p>
+            <p>2. __________________________________</p>
+            <p>3. __________________________________</p>
+
+            <hr />
+
+            <p>Outlet Manager: __________________</p>
+            <p>Cashier: __________________________</p>
+
+            <hr />
+
+            <p>
+              Reminder: Phone totals to Lakshmi (Accounts)
+              before 11 PM.
+            </p>
+
+            <p className="receipt-thanks">
+              End of Day Report
+            </p>
+          </div>
+        )}
+
+        {/* ORDER DOCUMENTS */}
+
+        {printType !== "dayclose" && order && (
+          <div
+            className={`receipt ${
+              printType === "token"
+                ? "token-receipt"
+                : "bill-receipt"
+            }`}
+          >
+            <h2>ANNAPOORNA TIFFIN & MEALS</h2>
+            <h3>Shree Annapoorna Foods Pvt. Ltd.</h3>
+
+            <p>42, Usman Road, T. Nagar, Chennai 600017</p>
+            <p>GSTIN: 33XXXXX0000X1ZX</p>
+            <p>FSSAI Lic. No.: 1241XXXXXXXXXX</p>
+
+            <hr />
+
+            {printType === "token" && (
+              <>
+                <p>Outlet: {order.branchName}</p>
+
+                <h1 className="token-number">
+                  TOKEN NO: {order.token}
+                </h1>
+
+                <p>Order: {order.id}</p>
+                <p>Date: {dateLabel(order.createdAt)}</p>
+                <p>
+                  Time: {new Date(order.createdAt).toLocaleTimeString("en-IN")}
+                </p>
+                <p>Customer: {order.customer}</p>
+                <p>Cashier: Admin</p>
+
+                <hr />
+
+                <div className="receipt-table-head">
+                  <span>Item</span>
+                  <span>Qty</span>
+                  <span>Amount</span>
+                </div>
+
+                {order.items.map((item, index) => (
+                  <div
+                    className="receipt-table-row"
+                    key={`${item.code}-${index}`}
+                  >
+                    <span>{item.name}</span>
+                    <span>{item.quantity}</span>
+                    <span>{money(item.price * item.quantity)}</span>
+                  </div>
+                ))}
+
+                <hr />
+
+                <div className="receipt-total">
+                  <span>Subtotal</span>
+                  <strong>{money(order.subtotal)}</strong>
+                </div>
+
+                <div className="receipt-total">
+                  <span>GST</span>
+                  <strong>{money(order.gstAmount)}</strong>
+                </div>
+
+                <div className="receipt-total receipt-grand">
+                  <span>Total</span>
+                  <strong>{money(order.total)}</strong>
+                </div>
+
+                <p>Paid By: {order.payment}</p>
+
+                <hr />
+
+                <p className="receipt-thanks">
+                  Please collect your order at the counter.
+                </p>
+                <p>Thank you! Visit Again.</p>
+              </>
+            )}
+
+            {printType === "bill" && (
+              <>
+                <h1>TAX INVOICE</h1>
+
+                <div className="receipt-line">
+                  <span>Invoice No:</span>
+                  <strong>{order.id}</strong>
+                </div>
+
+                <div className="receipt-line">
+                  <span>Token:</span>
+                  <strong>#{order.token}</strong>
+                </div>
+
+                <div className="receipt-line">
+                  <span>Date:</span>
+                  <strong>{dateLabel(order.createdAt)}</strong>
+                </div>
+
+                <div className="receipt-line">
+                  <span>Customer:</span>
+                  <strong>{order.customer}</strong>
+                </div>
+
+                <div className="receipt-line">
+                  <span>Order Type:</span>
+                  <strong>{order.channel}</strong>
+                </div>
+
+                <div className="receipt-line">
+                  <span>Payment:</span>
+                  <strong>{order.payment}</strong>
+                </div>
+
+                <hr />
+
+                <div className="receipt-table-head">
+                  <span>Item</span>
+                  <span>Qty</span>
+                  <span>Amount</span>
+                </div>
+
+                {order.items.map((item, index) => (
+                  <div
+                    className="receipt-table-row"
+                    key={`${item.code}-${index}`}
+                  >
+                    <span>
+                      {item.name}
+                      <small>
+                        {money(item.price)} · GST {item.gst}%
+                      </small>
+                    </span>
+                    <span>{item.quantity}</span>
+                    <span>{money(item.price * item.quantity)}</span>
+                  </div>
+                ))}
+
+                <hr />
+
+                <div className="receipt-total">
+                  <span>Subtotal</span>
+                  <strong>{money(order.subtotal)}</strong>
+                </div>
+
+                <div className="receipt-total">
+                  <span>GST</span>
+                  <strong>{money(order.gstAmount)}</strong>
+                </div>
+
+                <div className="receipt-total receipt-grand">
+                  <span>Grand Total</span>
+                  <strong>{money(order.total)}</strong>
+                </div>
+
+                <p className="receipt-thanks">
+                  Thank you for visiting Annapoorna!
+                </p>
+                <p>Visit Again</p>
+              </>
+            )}
+
+            {printType === "kitchen" && (
+              <>
+                <h1>KITCHEN TICKET</h1>
+
+                <h2>GENERAL KITCHEN</h2>
+
+                <div className="receipt-line">
+                  <span>Token:</span>
+                  <strong>#{order.token}</strong>
+                </div>
+
+                <div className="receipt-line">
+                  <span>Outlet:</span>
+                  <strong>{order.branchName}</strong>
+                </div>
+
+                <div className="receipt-line">
+                  <span>Time:</span>
+                  <strong>
+                    {new Date(order.createdAt).toLocaleTimeString("en-IN")}
+                  </strong>
+                </div>
+
+                <div className="receipt-line">
+                  <span>Order Type:</span>
+                  <strong>{order.channel}</strong>
+                </div>
+
+                <hr />
+
+                <div className="receipt-table-head">
+                  <span>Item</span>
+                  <span>Qty</span>
+                  <span>Notes</span>
+                </div>
+
+                {order.items.map((item, index) => (
+                  <div
+                    className="receipt-table-row"
+                    key={`${item.code}-${index}`}
+                  >
+                    <strong>{item.name}</strong>
+                    <strong>{item.quantity}</strong>
+                    <span>—</span>
+                  </div>
+                ))}
+
+                <hr />
+
+                <p>Cook Initials: __________________</p>
+                <p>Time Ready: ____________________</p>
+
+                <hr />
+
+                <p>
+                  Spike ticket. Do not throw before day close.
+                </p>
+
+                <p>
+                  Print only when the kitchen screen is down.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  /* -------------------------------------------------------
+     MAIN RENDER
+  ------------------------------------------------------- */
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="brand-mark">A</div>
+          <div>
+            <div className="brand-name">TableTurn</div>
+            <div className="brand-caption">
+              RESTAURANT MANAGEMENT
+            </div>
+          </div>
+        </div>
+
+        <div className="outlet-card">
+          <div className="outlet-avatar">A</div>
+
+          <div className="outlet-info">
+            <strong>Shree Annapoorna</strong>
+
+            <select
+              value={selectedBranch}
+              onChange={(event) => changeBranch(event.target.value)}
+              aria-label="Select branch"
+              style={{
+                width: "100%",
+                maxWidth: "165px",
+                padding: "5px 4px",
+                border: "1px solid #526078",
+                borderRadius: "5px",
+                background: "#202b40",
+                color: "#ffffff",
+                fontSize: "11px",
+              }}
+            >
+              <option value={ALL_BRANCHES}>All Branches</option>
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <nav>
+          {navigation.map((group) => (
+            <div className="nav-group" key={group.heading}>
+              <div className="nav-heading">{group.heading}</div>
+
+              {group.items.map((item) => (
+                <button
+                  key={item.name}
+                  className={`nav-link ${
+                    page === item.name ? "selected" : ""
+                  }`}
+                  onClick={() => navigate(item.name)}
+                >
+                  <span className="nav-icon">{item.icon}</span>
+                  <span>{item.name}</span>
+
+                  {item.name === "Orders" &&
+                    pendingOrders.length > 0 && (
+                      <span className="nav-count">
+                        {pendingOrders.length}
+                      </span>
+                    )}
+                </button>
+              ))}
             </div>
           ))}
-          {count === 0 && <p>{placed || "No items added yet."}</p>}
-          <div className="line total"><span>Total</span><b>₹{total}</b></div>
+        </nav>
+
+        <div className="sidebar-bottom">
+          <div className="connection-card">
+            <span
+              className={`connection-dot ${
+                backendStatus === "Connected" ? "online" : ""
+              }`}
+            />
+
+            <div>
+              <strong>
+                {backendStatus === "Connected"
+                  ? "Backend Connected"
+                  : backendStatus === "Checking"
+                    ? "Checking Backend"
+                    : "Backend Offline"}
+              </strong>
+              <span>API connection status</span>
+            </div>
+          </div>
+
+          <div className="profile-row">
+            <div className="profile-avatar">AP</div>
+            <div className="profile-details">
+              <strong>Admin</strong>
+              <span>Restaurant Manager</span>
+            </div>
+            <span className="profile-menu">•••</span>
+          </div>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <div className="breadcrumbs">
+            <span>TableTurn</span>
+            <span className="crumb-separator">/</span>
+            <strong>{page}</strong>
+          </div>
+
+          <div className="topbar-right">
+            <span className="demo-label">DEMO ENVIRONMENT</span>
+            <span className="topbar-date">
+              {new Date().toLocaleDateString("en-IN", {
+                dateStyle: "medium",
+              })}
+            </span>
+            <div className="topbar-avatar">AP</div>
+          </div>
+        </header>
+
+        <div className="page-content">
+          {page === "Dashboard" && <DashboardPage />}
+          {page === "New Order" && <NewOrderPage />}
+          {page === "Orders" && <OrdersPage />}
+          {page === "Kitchen Display" && <KitchenPage />}
+          {page === "Menu Management" && <MenuManagementPage />}
+          {page === "Reports" && <ReportsPage />}
+          {page === "Pongal Bookings" && <Pongal />}
+        </div>
+      </main>
+
+      {/* CHECKOUT MODAL */}
+
+      {showCheckout && (
+        <div className="modal-backdrop">
+          <div className="checkout-modal">
+            <div className="modal-heading">
+              <div>
+                <h2>Confirm Order</h2>
+                <p>{getBranchName(selectedBranch)} Branch</p>
+              </div>
+
+              <button
+                className="close-button"
+                onClick={() => setShowCheckout(false)}
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="checkout-lines">
+              {cart.map((item) => (
+                <div key={item.code}>
+                  <span>
+                    {item.name} × {item.quantity}
+                  </span>
+                  <strong>{money(item.price * item.quantity)}</strong>
+                </div>
+              ))}
+            </div>
+
+            <div className="cart-summary modal-summary">
+              <div>
+                <span>Subtotal</span>
+                <strong>{money(subtotal)}</strong>
+              </div>
+              <div>
+                <span>GST</span>
+                <strong>{money(gstAmount)}</strong>
+              </div>
+              <div className="grand-total">
+                <span>Grand Total</span>
+                <strong>{money(grandTotal)}</strong>
+              </div>
+            </div>
+
+            <label className="field-label">PAYMENT METHOD</label>
+
+            <select
+              className="form-input"
+              value={payment}
+              onChange={(event) => setPayment(event.target.value)}
+            >
+              <option>Cash</option>
+              <option>UPI</option>
+              <option>Card</option>
+            </select>
+
+            <div className="modal-info">
+              <p>
+                This order will be recorded under{" "}
+                <strong>{getBranchName(selectedBranch)}</strong>.
+              </p>
+            </div>
+
+            <button
+              className="primary-button checkout-button"
+              onClick={createOrder}
+            >
+              Confirm Order · {money(grandTotal)}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {notice && (
+        <div className="toast-message">
+          {notice}
           <button
-            className="red"
-            onClick={() => {
-              setPlaced(count ? `Demo order for ₹${total} noted. It was not sent to the kitchen.` : "Add a dish first.");
-              setCart({});
+            onClick={() => setNotice("")}
+            style={{
+              marginLeft: "12px",
+              border: 0,
+              background: "transparent",
+              color: "white",
+              fontSize: "17px",
             }}
           >
-            Place order
+            ×
           </button>
-        </aside>
+        </div>
       )}
-      </div>
-      <footer>TableTurn Restaurant Operations, Release 1.0</footer>
+
+      <Receipt />
     </div>
   );
 }
-
-export default App;
