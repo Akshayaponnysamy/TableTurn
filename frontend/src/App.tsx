@@ -20,6 +20,9 @@ type Page =
   | "Reports"
   | "Pongal Bookings";
 
+type OrderSource = "Counter" | "Captain" | "Table QR" | "Order Desk";
+type OrderType = "Dine In" | "Takeaway" | "Parcel";
+
 type Branch = {
   id: string;
   name: string;
@@ -66,7 +69,8 @@ type Order = {
   total: number;
   payment: string;
   status: string;
-  channel: string;
+  channel: OrderType;
+  source: OrderSource;
   createdAt: string;
 };
 
@@ -144,6 +148,8 @@ function readOrders(): Order[] {
       branchId: order.branchId || "tnagar",
       branchName: order.branchName || "T. Nagar",
       items: Array.isArray(order.items) ? order.items : [],
+      source: order.source || "Counter",
+      channel: order.channel || "Dine In",
     }));
   } catch {
     return [];
@@ -255,12 +261,19 @@ export default function App() {
   const [customer, setCustomer] = useState("");
   const [phone, setPhone] = useState("");
 
-  // CUSTOMER VALIDATION STATES
   const [customerNameError, setCustomerNameError] = useState("");
   const [phoneError, setPhoneError] = useState("");
 
   const [payment, setPayment] = useState("Cash");
-  const [channel, setChannel] = useState("Dine In");
+
+  // Four order sources
+  const [orderSource, setOrderSource] =
+    useState<OrderSource>("Counter");
+
+  // Three order types
+  const [channel, setChannel] =
+    useState<OrderType>("Dine In");
+
   const [backendStatus, setBackendStatus] = useState("Checking");
   const [notice, setNotice] = useState("");
   const [printOrder, setPrintOrder] = useState<Order | null>(null);
@@ -658,6 +671,7 @@ export default function App() {
       payment,
       status: "Received",
       channel,
+      source: orderSource,
       createdAt: now.toISOString(),
     };
 
@@ -680,6 +694,25 @@ export default function App() {
   ------------------------------------------------------- */
 
   function updateOrderStatus(id: string, status: string) {
+    const allowedTransitions: Record<string, string[]> = {
+      Received: ["Preparing", "Cancelled"],
+      Preparing: ["Ready", "Cancelled"],
+      Ready: ["Completed"],
+      Completed: [],
+      Cancelled: [],
+    };
+
+    const currentOrder = orders.find((order) => order.id === id);
+
+    if (!currentOrder) return;
+
+    if (!allowedTransitions[currentOrder.status]?.includes(status)) {
+      setNotice(
+        `Invalid status change: ${currentOrder.status} to ${status}.`
+      );
+      return;
+    }
+
     setOrders((previous) =>
       previous.map((order) =>
         order.id === id ? { ...order, status } : order
@@ -864,6 +897,7 @@ export default function App() {
                       <th>ORDER</th>
                       {selectedBranch === ALL_BRANCHES && <th>BRANCH</th>}
                       <th>CUSTOMER</th>
+                      <th>SOURCE</th>
                       <th>TIME</th>
                       <th>AMOUNT</th>
                       <th>STATUS</th>
@@ -884,6 +918,7 @@ export default function App() {
                         )}
 
                         <td>{order.customer}</td>
+                        <td>{order.source || "Counter"}</td>
                         <td>{dateLabel(order.createdAt)}</td>
                         <td className="strong-cell">
                           {money(order.total)}
@@ -1168,15 +1203,31 @@ export default function App() {
               </p>
             )}
 
+            <label className="field-label">ORDER SOURCE *</label>
+            <select
+              className="form-input"
+              value={orderSource}
+              onChange={(event) =>
+                setOrderSource(event.target.value as OrderSource)
+              }
+            >
+              <option value="Counter">Counter</option>
+              <option value="Captain">Captain</option>
+              <option value="Table QR">Table QR</option>
+              <option value="Order Desk">Order Desk</option>
+            </select>
+
             <label className="field-label">ORDER TYPE</label>
             <select
               className="form-input"
               value={channel}
-              onChange={(event) => setChannel(event.target.value)}
+              onChange={(event) =>
+                setChannel(event.target.value as OrderType)
+              }
             >
-              <option>Dine In</option>
-              <option>Takeaway</option>
-              <option>Parcel</option>
+              <option value="Dine In">Dine In</option>
+              <option value="Takeaway">Takeaway</option>
+              <option value="Parcel">Parcel</option>
             </select>
 
             <div className="cart-items">
@@ -1242,7 +1293,7 @@ export default function App() {
             </button>
 
             <p className="cart-disclaimer">
-              Order will be saved under {getBranchName(selectedBranch)}.
+              Source: {orderSource} · Type: {channel}
             </p>
           </aside>
         </div>
@@ -1298,6 +1349,8 @@ export default function App() {
                     <th>ORDER ID</th>
                     {selectedBranch === ALL_BRANCHES && <th>BRANCH</th>}
                     <th>CUSTOMER</th>
+                    <th>SOURCE</th>
+                    <th>ORDER TYPE</th>
                     <th>ITEMS</th>
                     <th>DATE</th>
                     <th>PAYMENT</th>
@@ -1322,6 +1375,8 @@ export default function App() {
                       )}
 
                       <td>{order.customer}</td>
+                      <td>{order.source || "Counter"}</td>
+                      <td>{order.channel}</td>
                       <td>
                         {order.items.reduce(
                           (sum, item) => sum + item.quantity,
@@ -1433,7 +1488,7 @@ export default function App() {
 
                 <div className="ticket-customer">{order.customer}</div>
                 <div className="ticket-time">
-                  {order.branchName} · {dateLabel(order.createdAt)}
+                  {order.source || "Counter"} · {order.channel} · {order.branchName} · {dateLabel(order.createdAt)}
                 </div>
 
                 <div className="ticket-items">
@@ -1459,11 +1514,20 @@ export default function App() {
                         updateOrderStatus(order.id, event.target.value)
                       }
                     >
-                      <option>Received</option>
-                      <option>Preparing</option>
-                      <option>Ready</option>
-                      <option>Completed</option>
-                      <option>Cancelled</option>
+                      <option value={order.status}>{order.status}</option>
+                      {(
+                        order.status === "Received"
+                          ? ["Preparing", "Cancelled"]
+                          : order.status === "Preparing"
+                            ? ["Ready", "Cancelled"]
+                            : order.status === "Ready"
+                              ? ["Completed"]
+                              : []
+                      ).map((status) => (
+                        <option key={status} value={status}>
+                          {status}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -1741,6 +1805,7 @@ export default function App() {
                   <tr>
                     <th>ORDER</th>
                     {selectedBranch === ALL_BRANCHES && <th>BRANCH</th>}
+                    <th>SOURCE</th>
                     <th>DATE</th>
                     <th>PAYMENT</th>
                     <th>AMOUNT</th>
@@ -1755,6 +1820,7 @@ export default function App() {
                       {selectedBranch === ALL_BRANCHES && (
                         <td>{order.branchName}</td>
                       )}
+                      <td>{order.source || "Counter"}</td>
                       <td>{dateLabel(order.createdAt)}</td>
                       <td>{order.payment}</td>
                       <td>{money(order.total)}</td>
@@ -1780,7 +1846,6 @@ export default function App() {
     if (printType !== "dayclose" && !printOrder) return null;
 
     const order = printOrder;
-
     const reportOrders = todayOrders;
 
     const validOrders = reportOrders.filter(
@@ -1817,9 +1882,6 @@ export default function App() {
 
     return (
       <div className="print-sheet">
-
-        {/* DAY CLOSE SHEET */}
-
         {printType === "dayclose" && (
           <div className="receipt bill-receipt day-close-receipt">
             <h2>ANNAPOORNA TIFFIN & MEALS</h2>
@@ -1926,8 +1988,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ORDER DOCUMENTS */}
-
         {printType !== "dayclose" && order && (
           <div
             className={`receipt ${
@@ -1959,6 +2019,8 @@ export default function App() {
                   Time: {new Date(order.createdAt).toLocaleTimeString("en-IN")}
                 </p>
                 <p>Customer: {order.customer}</p>
+                <p>Order Source: {order.source}</p>
+                <p>Order Type: {order.channel}</p>
                 <p>Cashier: Admin</p>
 
                 <hr />
@@ -2030,6 +2092,11 @@ export default function App() {
                 <div className="receipt-line">
                   <span>Customer:</span>
                   <strong>{order.customer}</strong>
+                </div>
+
+                <div className="receipt-line">
+                  <span>Order Source:</span>
+                  <strong>{order.source}</strong>
                 </div>
 
                 <div className="receipt-line">
@@ -2111,6 +2178,11 @@ export default function App() {
                   <strong>
                     {new Date(order.createdAt).toLocaleTimeString("en-IN")}
                   </strong>
+                </div>
+
+                <div className="receipt-line">
+                  <span>Order Source:</span>
+                  <strong>{order.source}</strong>
                 </div>
 
                 <div className="receipt-line">
@@ -2339,6 +2411,15 @@ export default function App() {
                 <span>Grand Total</span>
                 <strong>{money(grandTotal)}</strong>
               </div>
+            </div>
+
+            <div className="modal-info">
+              <p>
+                Order Source: <strong>{orderSource}</strong>
+              </p>
+              <p>
+                Order Type: <strong>{channel}</strong>
+              </p>
             </div>
 
             <label className="field-label">PAYMENT METHOD</label>
