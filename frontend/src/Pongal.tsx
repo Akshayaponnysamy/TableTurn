@@ -1,6 +1,6 @@
 
 import { useEffect, useMemo, useState } from "react";
-import "./Pongal.css";
+import "./pongal.css";
 
 type CollectionSlot = {
   id: string;

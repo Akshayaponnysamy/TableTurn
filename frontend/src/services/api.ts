@@ -1,5 +1,8 @@
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  "https://tableturn-backend-staging.onrender.com"
+).replace(/\/+$/, "");
 
 export async function checkBackendHealth() {
   try {
@@ -10,6 +13,7 @@ export async function checkBackendHealth() {
     }
 
     const data = await response.json();
+
     console.log("Backend connected successfully:", data);
 
     return data;
