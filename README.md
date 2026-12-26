@@ -258,13 +258,18 @@ Latest recorded verification: TypeScript build successful and 3/3 automated test
 - Company-level isolation prevents unauthorized cross-tenant access.
 - Database relationships enforce company and outlet consistency.
 
-## 👥 Project Information
+👨‍💻 Development Team
 
-**Project:** TableTurn  
-**Client:** Shree Annapoorna Foods Pvt. Ltd.  
-**Project Type:** Restaurant Ordering & Kitchen Management System  
-**Development:** Team-based project  
-**Repository:** [TableTurn on GitHub](https://github.com/Akshayaponnysamy/TableTurn)
+Project: TableTurn – Ordering and Kitchen Core
+Client: Shree Annapoorna Foods Pvt. Ltd.
+Mentor: Shaurya Pandey
+Backend Development: Sahil Ganesh Nerpagar & Sakshi Bhardwaj
+Frontend Development: Akshaya Ponnysamy
+Kitchen Management: Terlapu
+
+Built with ❤️ by the TableTurn Development Team
+
+LogicVeda Web Development Internship 
 
 ## 📄 License
 
