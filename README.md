@@ -1,4 +1,4 @@
-# TableTurn – Restaurant Ordering & Kitchen Management System
+# 🍽️ TableTurn – Restaurant Ordering & Kitchen Management System
 
 A multi-outlet restaurant management platform designed to streamline order processing, menu management, kitchen operations, and restaurant workflows.
 
