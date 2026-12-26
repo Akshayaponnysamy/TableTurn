@@ -258,7 +258,7 @@ Latest recorded verification: TypeScript build successful and 3/3 automated test
 - Company-level isolation prevents unauthorized cross-tenant access.
 - Database relationships enforce company and outlet consistency.
 
-👨‍💻 Development Team
+##👨‍💻 Development Team
 
 Project: TableTurn – Ordering and Kitchen Core
 
