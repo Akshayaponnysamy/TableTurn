@@ -91,9 +91,8 @@ const ORDERS_STORAGE_KEY = "tableturn_demo_orders";
 const BRANCH_MENU_STORAGE_KEY = "tableturn_branch_menu";
 const SELECTED_BRANCH_KEY = "tableturn_selected_branch";
 
-const API_URL =
-  "https://tableturn-backend-staging.onrender.com/api/v1/health";
 
+const API_URL = `${import.meta.env.VITE_API_BASE_URL}/api/v1/health`;
 const NO_IMAGE =
   "data:image/svg+xml;charset=UTF-8," +
   encodeURIComponent(`

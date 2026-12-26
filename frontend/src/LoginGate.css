@@ -1,0 +1,129 @@
+﻿.tt-login {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  font-family: "Segoe UI", Arial, sans-serif;
+  background: #fffaf5;
+  color: #202020;
+}
+
+.tt-brand {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(32px, 5vw, 80px);
+  color: white;
+  background:
+    linear-gradient(145deg, rgba(28,18,13,.78), rgba(25,16,12,.95)),
+    url("/login-restaurant.jpg") center / cover;
+}
+
+.tt-logo {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -1.5px;
+}
+
+.tt-logo span {
+  color: #ff8a42;
+}
+
+.tt-brand h2 {
+  font-size: clamp(36px, 4vw, 64px);
+  line-height: 1.1;
+  letter-spacing: -2px;
+  margin: 0 0 20px;
+  color: white;
+}
+
+.tt-brand p {
+  color: #e6d7ca;
+  line-height: 1.6;
+  font-size: 17px;
+}
+
+.tt-form-panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+}
+
+.tt-form {
+  width: 100%;
+  max-width: 400px;
+  display: grid;
+  gap: 20px;
+}
+
+.tt-form h1 {
+  font-size: 38px;
+  letter-spacing: -1.5px;
+  margin: 0;
+}
+
+.tt-form .tt-subtitle {
+  margin: -10px 0 12px;
+  color: #716b65;
+  line-height: 1.5;
+}
+
+.tt-form label {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tt-form input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #ded7d0;
+  border-radius: 10px;
+  background: white;
+  color: #202020;
+  padding: 15px 16px;
+  font: inherit;
+  font-weight: 400;
+}
+
+.tt-form input:focus {
+  outline: 2px solid #e66a28;
+  outline-offset: 2px;
+}
+
+.tt-form button {
+  background: #d95b1d;
+  color: white;
+  border: none;
+  border-radius: 10px;
+  padding: 16px;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tt-form button:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+
+@media (max-width: 760px) {
+  .tt-login {
+    grid-template-columns: 1fr;
+  }
+
+  .tt-brand {
+    padding: 24px;
+  }
+
+  .tt-brand h2,
+  .tt-brand p,
+  .tt-brand footer {
+    display: none;
+  }
+
+  .tt-form-panel {
+    padding: 32px 24px;
+  }
+}
