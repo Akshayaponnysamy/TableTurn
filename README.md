@@ -261,16 +261,23 @@ Latest recorded verification: TypeScript build successful and 3/3 automated test
 👨‍💻 Development Team
 
 Project: TableTurn – Ordering and Kitchen Core
+
 Client: Shree Annapoorna Foods Pvt. Ltd.
+
 Mentor: Shaurya Pandey
-Backend Development: Sahil Ganesh Nerpagar & Sakshi Bhardwaj
+
+Backend Development: Sahil Nerpagar & Sakshi Bhardwaj
+
 Frontend Development: Akshaya Ponnysamy
+
 Kitchen Management: Terlapu
+
+
+## 📄 License
+
+This project is developed as part of a collaborative internship project. All rights and usage are subject to the project team's and client's agreements.
 
 Built with ❤️ by the TableTurn Development Team
 
 LogicVeda Web Development Internship 
 
-## 📄 License
-
-This project is developed as part of a collaborative internship project. All rights and usage are subject to the project team's and client's agreements.
