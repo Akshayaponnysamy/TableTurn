@@ -1,9 +1,13 @@
-﻿import express from "express";
+
+import express from "express";
 import cors from "cors";
 import authRoutes from "./routes/auth.routes";
 import outletRoutes from "./routes/outlet.routes";
 import staffRoutes from "./routes/staff.routes";
 import stationRoutes from "./routes/station.routes";
+import orderRoutes from "./routes/order.routes";
+import menuRoutes from "./routes/menu.routes";
+import inventoryRoutes from "./routes/inventory.routes";
 
 const app = express();
 
@@ -27,9 +31,15 @@ app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/outlets", outletRoutes);
 app.use("/api/v1/staff", staffRoutes);
 app.use("/api/v1/stations", stationRoutes);
+app.use("/api/v1/orders", orderRoutes);
+app.use("/api/v1/menu", menuRoutes);
+app.use("/api/v1/inventory", inventoryRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ success: false, message: "Route not found" });
 });
 
 export default app;
+
+
+
