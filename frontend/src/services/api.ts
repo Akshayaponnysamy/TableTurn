@@ -28,6 +28,7 @@ export type ClientMenuItemRecord = {
   dailyLimitText: string | null;
   sourceActiveStatus: string | null;
   isActive: boolean;
+  operationalMenuItemId: string | null;
   outletPrices: ClientMenuPrice[];
 };
 
@@ -151,6 +152,50 @@ export async function updateClientMenuItem(
     {
       method: "PATCH",
       body: JSON.stringify(updates),
+    }
+  );
+}
+
+/* =====================================================
+   CREATE ORDER
+===================================================== */
+
+export type CreateOrderResponse = {
+  success: boolean;
+  message: string;
+  data: {
+    id: string;
+    outletId: string;
+    status: string;
+    totalAmount: string | number;
+    createdAt: string;
+    items: {
+      id: string;
+      menuItemId: string;
+      outletMenuItemId: string;
+      stationId: string | null;
+      quantity: number;
+      unitPrice: string | number;
+    }[];
+  };
+};
+
+export async function createOrder(
+  token: string,
+  payload: {
+    outletId: string;
+    items: {
+      clientMenuItemId: string;
+      quantity: number;
+    }[];
+  }
+): Promise<CreateOrderResponse> {
+  return apiRequest<CreateOrderResponse>(
+    "/api/v1/orders",
+    token,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
     }
   );
 }

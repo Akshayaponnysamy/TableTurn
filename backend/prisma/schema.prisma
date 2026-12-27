@@ -1,3 +1,4 @@
+
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -32,9 +33,9 @@ model Company {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  outlets   Outlet[]
-  staff     Staff[]
-  menuItems      MenuItem[]
+  outlets         Outlet[]
+  staff           Staff[]
+  menuItems       MenuItem[]
   clientMenuItems ClientMenuItem[]
 }
 
@@ -47,9 +48,9 @@ model Outlet {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  company       Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  stations      Station[]
-  staff         Staff[]
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  stations        Station[]
+  staff           Staff[]
   menuInventory   OutletMenuItem[]
   clientMenuPrices ClientOutletMenuPrice[]
   orders          Order[]
@@ -108,10 +109,12 @@ model MenuItem {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  company    Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  inventory  OutletMenuItem[]
-  orderItems OrderItem[]
+  company        Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  inventory      OutletMenuItem[]
+  orderItems     OrderItem[]
+  clientMenuItem ClientMenuItem?
 
+  @@unique([id, companyId])
   @@index([companyId])
 }
 
@@ -174,27 +177,30 @@ model OrderItem {
 }
 
 model ClientMenuItem {
-  id                 String   @id @default(cuid())
-  companyId          String
-  sourceRow          Int
-  clientItemCode     String?
-  name               String
-  category           String?
-  gstRate            String?
-  kitchenLabel       String?
-  timing             String?
-  comboItems         String?
-  dailyLimitText     String?
-  sourceActiveStatus String?
-  isActive           Boolean  @default(false)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  id                    String   @id @default(cuid())
+  companyId             String
+  sourceRow             Int
+  clientItemCode        String?
+  name                  String
+  category              String?
+  gstRate               String?
+  kitchenLabel          String?
+  timing                String?
+  comboItems            String?
+  dailyLimitText        String?
+  sourceActiveStatus    String?
+  isActive              Boolean  @default(false)
+  operationalMenuItemId String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
-  company     Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  outletPrices ClientOutletMenuPrice[]
+  company              Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  outletPrices         ClientOutletMenuPrice[]
+  operationalMenuItem  MenuItem?               @relation(fields: [operationalMenuItemId, companyId], references: [id, companyId], onDelete: Restrict)
 
   @@unique([companyId, sourceRow])
   @@unique([id, companyId])
+  @@unique([operationalMenuItemId, companyId])
   @@index([companyId, category])
   @@index([companyId, clientItemCode])
 }
@@ -205,11 +211,11 @@ model ClientOutletMenuPrice {
   clientMenuItemId String
   companyId        String
   price            Decimal? @db.Decimal(10, 2)
-    isAvailable Boolean @default(false)
-createdAt        DateTime @default(now())
+  isAvailable      Boolean  @default(false)
+  createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  outlet         Outlet         @relation(fields: [outletId, companyId], references: [id, companyId], onDelete: Cascade)
+  outlet         Outlet        @relation(fields: [outletId, companyId], references: [id, companyId], onDelete: Cascade)
   clientMenuItem ClientMenuItem @relation(fields: [clientMenuItemId, companyId], references: [id, companyId], onDelete: Cascade)
 
   @@unique([outletId, clientMenuItemId])
