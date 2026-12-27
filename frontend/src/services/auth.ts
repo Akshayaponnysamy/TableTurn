@@ -1,7 +1,4 @@
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  "https://tableturn-backend-staging.onrender.com"
-).replace(/\/+$/, "");
+import { apiRequest } from "./api";
 
 export interface Staff {
   id: string;
@@ -20,28 +17,13 @@ export interface LoginResponse {
   };
 }
 
-export async function login(
+export function login(
   companyId: string,
   email: string,
   password: string
 ): Promise<LoginResponse> {
-  const response = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
+  return apiRequest<LoginResponse>("/api/v1/auth/login", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      companyId,
-      email,
-      password,
-    }),
+    body: { companyId, email, password },
   });
-
-  const result = await response.json();
-
-  if (!response.ok) {
-    throw new Error(result.message || "Login failed. Please try again.");
-  }
-
-  return result as LoginResponse;
 }

@@ -1,22 +1,53 @@
-﻿import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { setUnauthorizedHandler } from "./services/api";
 import { login } from "./services/auth";
 import type { LoginResponse } from "./services/auth";
 import "./LoginGate.css";
 
 type Session = LoginResponse["data"];
 
+const SESSION_KEY = "tableturn_session";
+
+function readSession(): Session | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(SESSION_KEY) || "null");
+    return saved?.token && saved?.staff ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function LoginGate({
   children,
 }: {
   children: (session: Session) => ReactNode;
 }) {
-  const [session, setSession] = useState<Session | null>(null);
+  // Survives a page reload (a kitchen screen stays signed in), ends with the tab.
+  const [session, setSession] = useState<Session | null>(readSession);
+
+  useEffect(() => {
+    try {
+      if (session) sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      else sessionStorage.removeItem(SESSION_KEY);
+    } catch {
+      // Storage blocked: the user simply signs in again after a reload.
+    }
+  }, [session]);
   const [companyId, setCompanyId] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  // Any 401 on a protected request ends the session.
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setSession(null);
+      setError("Your session has expired. Please sign in again.");
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
   async function handleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

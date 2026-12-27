@@ -281,3 +281,63 @@ Built with ❤️ by the TableTurn Development Team
 
 LogicVeda Web Development Internship 
 
+
+---
+
+## Running the integrated app (frontend + backend)
+
+The repository has two projects: `backend/` (API, Socket.IO, import worker) and `frontend/` (React).
+
+### Local
+
+```bash
+cd backend
+cp .env.example .env        # fill in DATABASE_URL, JWT_SECRET, REDIS_URL
+npm install
+npx prisma migrate deploy
+npm run build
+npm run seed                # prints the Company ID used to sign in
+npm run dev
+
+cd ../frontend
+cp .env.example .env        # VITE_API_BASE_URL=http://localhost:5000
+npm install
+npm run dev
+```
+
+`npm test` in `backend/` writes to the database in `DATABASE_URL`. Use a throwaway test database, never staging or production.
+The menu import test runs only when `REDIS_URL` is set.
+
+### Deploy (Render)
+
+Deploy the backend before the frontend.
+
+| Service | Settings |
+|---|---|
+| PostgreSQL | Provides `DATABASE_URL` |
+| Key Value (Redis) | Provides `REDIS_URL`; set the eviction policy to `noeviction` |
+| Backend web service | Root directory `backend`, Docker. Variables: `DATABASE_URL`, `JWT_SECRET`, `REDIS_URL`, `FRONTEND_URL` |
+| Frontend static site | Root directory `frontend`, build `npm ci && npm run build`, publish `dist`. Variable: `VITE_API_BASE_URL` |
+
+The Docker image applies pending migrations when it starts. Without Docker, use build command
+`npm ci && npm run build`, start command `npx prisma migrate deploy && npm start`.
+
+To seed a production database, set `NODE_ENV=production` and a strong `SEED_OWNER_PASSWORD`.
+The seed also creates demo companies and outlets.
+
+### Menu CSV import
+
+Menu Management → Import Menu (CSV), or `POST /api/v1/menu/import` with `{ "outletId", "csv" }`.
+
+```csv
+name,category,price,stock,daily_limit,station
+Masala Dosa,Dosa,80,50,40,Main Kitchen
+```
+
+`name` and `price` are required. Existing prices and stock are never overwritten.
+
+### Known limitations
+
+- GST is calculated in the frontend from `menuData.ts`; the stored order total excludes GST.
+- Pongal bookings are stored in the browser only.
+- Daily token numbers are derived in the frontend.
