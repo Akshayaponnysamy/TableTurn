@@ -35,6 +35,7 @@ model Company {
   outlets   Outlet[]
   staff     Staff[]
   menuItems MenuItem[]
+  clientMenuItems ClientMenuItem[]
 }
 
 model Outlet {
@@ -51,6 +52,7 @@ model Outlet {
   stations      Station[]
   menuInventory OutletMenuItem[]
   orders        Order[]
+  clientMenuPrices ClientOutletMenuPrice[]
 
   @@unique([companyId, code])
   @@unique([id, companyId])
@@ -177,4 +179,47 @@ model OrderItem {
 
   @@index([orderId])
   @@index([stationId])
+}
+
+model ClientMenuItem {
+  id                 String   @id @default(cuid())
+  companyId          String
+  sourceRow          Int
+  clientItemCode     String?
+  name               String
+  category           String?
+  gstRate            String?
+  kitchenLabel       String?
+  timing             String?
+  comboItems         String?
+  dailyLimitText     String?
+  sourceActiveStatus String?
+  isActive           Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  company     Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  outletPrices ClientOutletMenuPrice[]
+
+  @@unique([companyId, sourceRow])
+  @@unique([id, companyId])
+  @@index([companyId, category])
+  @@index([companyId, clientItemCode])
+}
+
+model ClientOutletMenuPrice {
+  id               String   @id @default(cuid())
+  outletId         String
+  clientMenuItemId String
+  companyId        String
+  price            Decimal? @db.Decimal(10, 2)
+  isAvailable      Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  outlet         Outlet         @relation(fields: [outletId, companyId], references: [id, companyId], onDelete: Cascade)
+  clientMenuItem ClientMenuItem @relation(fields: [clientMenuItemId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([outletId, clientMenuItemId])
+  @@index([clientMenuItemId])
 }

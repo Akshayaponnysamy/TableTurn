@@ -160,6 +160,24 @@ test("Menu edits and the older join-station event still reach screens", async ()
   }
 });
 
+test("Client menu prices are saved per outlet and protected", async () => {
+  const s = await setup();
+  try {
+    const item = await prisma.clientMenuItem.create({
+      data: { companyId: s.company.id, sourceRow: 1, name: "Client Idli" }
+    });
+    const saved = await request(app).patch(`/api/v1/client-menu/${item.id}/outlets/${s.outlet.id}`)
+      .set(auth(s.manager)).send({ price: 35, isAvailable: true });
+    assert.equal(saved.status, 200, saved.body.message);
+    const list = await request(app).get(`/api/v1/client-menu?outletId=${s.outlet.id}`).set(auth(s.manager));
+    assert.equal(Number(list.body.data[0].outletPrices[0].price), 35);
+    const denied = await request(app).get(`/api/v1/client-menu?outletId=${s.other.id}`).set(auth(s.manager));
+    assert.equal(denied.status, 403);
+  } finally {
+    await cleanup(s.company.id);
+  }
+});
+
 test("CSV parser handles quotes and requires a header", () => {
   assert.equal(parseCsv('name,price\r\n"Dosa, ""Ghee""",90\r\n')[0].name, 'Dosa, "Ghee"');
   assert.throws(() => parseCsv("a,b\n1,2"));

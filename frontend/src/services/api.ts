@@ -232,3 +232,32 @@ export const setOrderStatus = (token: string, orderId: string, status: OrderStat
 
 export const cancelOrder = (token: string, orderId: string) =>
   data<ApiOrder>(`/api/v1/orders/${id(orderId)}/cancel`, { token, method: "POST" });
+
+/* Client menu list, per outlet. Separate from the menu that orders are billed from. */
+export type ClientMenuPrice = { price: string | number | null; isAvailable: boolean };
+
+export type ClientMenuItem = {
+  id: string;
+  sourceRow: number;
+  clientItemCode: string | null;
+  name: string;
+  category: string | null;
+  gstRate: string | null;
+  kitchenLabel: string | null;
+  outletPrices: ClientMenuPrice[];
+};
+
+export const getClientMenu = (token: string, outletId: string) =>
+  data<ClientMenuItem[]>(`/api/v1/client-menu?outletId=${id(outletId)}`, { token });
+
+export const updateClientMenuItem = (
+  token: string,
+  itemId: string,
+  outletId: string,
+  changes: { price?: number | null; isAvailable?: boolean }
+) =>
+  data<ClientMenuPrice>(`/api/v1/client-menu/${id(itemId)}/outlets/${id(outletId)}`, {
+    token,
+    method: "PATCH",
+    body: changes,
+  });

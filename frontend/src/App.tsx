@@ -25,6 +25,7 @@ import {
 } from "./mapping";
 import { useRestaurantData } from "./useRestaurantData";
 import MenuImport from "./MenuImport";
+import ClientMenu from "./ClientMenu";
 
 /* -------------------------------------------------------
    TYPES
@@ -1673,6 +1674,15 @@ export default function App({ session }: AppProps) {
             </table>
           </div>
         </section>
+
+        {staff.role !== "KITCHEN" && selectedBranch && selectedBranch !== ALL_BRANCHES && (
+          <ClientMenu
+            key={selectedBranch}
+            token={token}
+            outletId={selectedBranch}
+            canEdit={canEditMenu}
+          />
+        )}
       </>
     );
   }
