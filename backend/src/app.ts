@@ -1,4 +1,4 @@
-import express from "express";
+﻿import express from "express";
 import cors from "cors";
 import authRoutes from "./routes/auth.routes";
 import outletRoutes from "./routes/outlet.routes";
@@ -6,6 +6,7 @@ import staffRoutes from "./routes/staff.routes";
 import stationRoutes from "./routes/station.routes";
 import orderRoutes from "./routes/order.routes";
 import menuRoutes from "./routes/menu.routes";
+import clientMenuRoutes from "./routes/client-menu.routes";
 import inventoryRoutes from "./routes/inventory.routes";
 
 const app = express();
@@ -32,6 +33,7 @@ app.use("/api/v1/staff", staffRoutes);
 app.use("/api/v1/stations", stationRoutes);
 app.use("/api/v1/orders", orderRoutes);
 app.use("/api/v1/menu", menuRoutes);
+app.use("/api/v1/client-menu", clientMenuRoutes);
 app.use("/api/v1/inventory", inventoryRoutes);
 
 app.use((_req, res) => {
@@ -39,3 +41,4 @@ app.use((_req, res) => {
 });
 
 export default app;
+
