@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   categories as sourceCategories,
   menuItems as sourceMenuItems,
@@ -107,7 +107,7 @@ const API_BASE_URL =
 const API_URL = `${API_BASE_URL}/api/v1/health`;
 
 const BRANCH_CODE_MAP: Record<string, string> = {
-  tnagar: "TNR",
+  tnagar: "MAIN",
   mylapore: "MYL",
   adyar: "ADY",
   velachery: "VEL",
@@ -116,7 +116,7 @@ const BRANCH_CODE_MAP: Record<string, string> = {
 };
 
 const BRANCH_ID_FROM_CODE: Record<string, string> = {
-  TNR: "tnagar",
+  MAIN: "tnagar",
   MYL: "mylapore",
   ADY: "adyar",
   VEL: "velachery",
@@ -1041,25 +1041,25 @@ export default function App({ session }: AppProps) {
   }[] = [
     {
       heading: "OVERVIEW",
-      items: [{ name: "Dashboard", icon: "â–¦" }],
+      items: [{ name: "Dashboard", icon: "▦" }],
     },
     {
       heading: "OPERATIONS",
       items: [
-        { name: "New Order", icon: "ï¼‹" },
-        { name: "Orders", icon: "â–¤" },
-        { name: "Kitchen Display", icon: "â™¨" },
+        { name: "New Order", icon: "＋" },
+        { name: "Orders", icon: "▤" },
+        { name: "Kitchen Display", icon: "♨" },
       ],
     },
     {
       heading: "FESTIVAL MANAGEMENT",
-      items: [{ name: "Pongal Bookings", icon: "ðŸŒ¾" }],
+      items: [{ name: "Pongal Bookings", icon: "🌾" }],
     },
     {
       heading: "MANAGEMENT",
       items: [
-        { name: "Menu Management", icon: "â˜·" },
-        { name: "Reports", icon: "â–¥" },
+        { name: "Menu Management", icon: "☷" },
+        { name: "Reports", icon: "▥" },
       ],
     },
   ];
@@ -1117,7 +1117,7 @@ export default function App({ session }: AppProps) {
   }) {
     return (
       <div className="empty-state">
-        <div className="empty-state-icon">â–¤</div>
+        <div className="empty-state-icon">▤</div>
         <strong>{title}</strong>
         <p>{message}</p>
       </div>
@@ -1155,25 +1155,25 @@ export default function App({ session }: AppProps) {
             label="Today's Orders"
             value={String(todayOrders.length)}
             note="Orders received today"
-            icon="â–¤"
+            icon="▤"
           />
           <StatCard
             label="Today's Sales"
             value={money(todaySales)}
             note="Total sales today"
-            icon="â‚¹"
+            icon="₹"
           />
           <StatCard
             label="Pending Orders"
             value={String(pendingOrders.length)}
             note="Orders in progress"
-            icon="â—·"
+            icon="◷"
           />
           <StatCard
             label="Active Menu Items"
             value={String(activeMenuCount)}
             note="Available menu items"
-            icon="â˜·"
+            icon="☷"
           />
         </div>
 
@@ -1255,52 +1255,52 @@ export default function App({ session }: AppProps) {
               className="quick-action"
               onClick={() => navigate("New Order")}
             >
-              <span className="quick-icon red">ï¼‹</span>
+              <span className="quick-icon red">＋</span>
               <span>
                 <strong>New Order</strong>
                 <small>Create a customer order</small>
               </span>
-              <b>â€º</b>
+              <b>›</b>
             </button>
 
             <button
               className="quick-action"
               onClick={() => navigate("Kitchen Display")}
             >
-              <span className="quick-icon orange">â™¨</span>
+              <span className="quick-icon orange">♨</span>
               <span>
                 <strong>Kitchen Display</strong>
                 <small>Track kitchen preparation</small>
               </span>
-              <b>â€º</b>
+              <b>›</b>
             </button>
 
             <button
               className="quick-action"
               onClick={() => navigate("Menu Management")}
             >
-              <span className="quick-icon blue">â˜·</span>
+              <span className="quick-icon blue">☷</span>
               <span>
                 <strong>Manage Menu</strong>
                 <small>Update prices and availability</small>
               </span>
-              <b>â€º</b>
+              <b>›</b>
             </button>
 
             <button
               className="quick-action"
               onClick={() => navigate("Pongal Bookings")}
             >
-              <span className="quick-icon orange">ðŸŒ¾</span>
+              <span className="quick-icon orange">🌾</span>
               <span>
                 <strong>Pongal Special</strong>
                 <small>Manage festival bookings</small>
               </span>
-              <b>â€º</b>
+              <b>›</b>
             </button>
 
             <div className="info-banner">
-              <span>â“˜</span>
+              <span>ⓘ</span>
               <div>
                 <strong>Centralized Branch Management</strong>
                 <p>
@@ -1359,7 +1359,7 @@ export default function App({ session }: AppProps) {
           <section className="menu-section">
             <div className="menu-toolbar">
               <div className="search-box">
-                <span>âŒ•</span>
+                <span>⌕</span>
                 <input
                   placeholder="Search menu items..."
                   value={search}
@@ -1367,7 +1367,7 @@ export default function App({ session }: AppProps) {
                 />
 
                 {search && (
-                  <button onClick={() => setSearch("")}>Ã—</button>
+                  <button onClick={() => setSearch("")}>×</button>
                 )}
               </div>
 
@@ -1465,10 +1465,10 @@ export default function App({ session }: AppProps) {
               <div>
                 <h2>Current Order</h2>
                 <p>
-                  {getBranchName(selectedBranch)} Â· {itemCount} items
+                  {getBranchName(selectedBranch)} · {itemCount} items
                 </p>
               </div>
-              <span className="cart-icon">ðŸ›’</span>
+              <span className="cart-icon">🛒</span>
             </div>
 
             <label className="field-label">CUSTOMER NAME *</label>
@@ -1538,7 +1538,7 @@ export default function App({ session }: AppProps) {
             <div className="cart-items">
               {cart.length === 0 ? (
                 <div className="empty-cart">
-                  <div>ðŸ›’</div>
+                  <div>🛒</div>
                   <strong>Your cart is empty</strong>
                   <span>Add menu items to start an order.</span>
                 </div>
@@ -1548,13 +1548,13 @@ export default function App({ session }: AppProps) {
                     <div className="cart-line-info">
                       <strong>{item.name}</strong>
                       <span>
-                        {money(item.price)} Ã— {item.quantity}
+                        {money(item.price)} × {item.quantity}
                       </span>
                     </div>
 
                     <div className="quantity-control">
                       <button onClick={() => changeQuantity(item.code, -1)}>
-                        âˆ’
+                        −
                       </button>
                       <span>{item.quantity}</span>
                       <button onClick={() => changeQuantity(item.code, 1)}>
@@ -1598,7 +1598,7 @@ export default function App({ session }: AppProps) {
             </button>
 
             <p className="cart-disclaimer">
-              Source: {orderSource} Â· Type: {channel}
+              Source: {orderSource} · Type: {channel}
             </p>
           </aside>
         </div>
@@ -1793,14 +1793,14 @@ export default function App({ session }: AppProps) {
 
                 <div className="ticket-customer">{order.customer}</div>
                 <div className="ticket-time">
-                  {order.source || "Counter"} Â· {order.channel} Â·{" "}
-                  {order.branchName} Â· {dateLabel(order.createdAt)}
+                  {order.source || "Counter"} · {order.channel} ·{" "}
+                  {order.branchName} · {dateLabel(order.createdAt)}
                 </div>
 
                 <div className="ticket-items">
                   {order.items.map((item, index) => (
                     <div key={`${item.code}-${index}`}>
-                      <strong>{item.quantity} Ã—</strong>
+                      <strong>{item.quantity} ×</strong>
                       <span>{item.name}</span>
                     </div>
                   ))}
@@ -1881,7 +1881,7 @@ export default function App({ session }: AppProps) {
         ) : (
           <>
             <div className="info-banner">
-              <span>â“˜</span>
+              <span>ⓘ</span>
               <div>
                 <strong>Backend-managed menu</strong>
                 <p>
@@ -1893,7 +1893,7 @@ export default function App({ session }: AppProps) {
 
             {clientMenuError && (
               <div className="info-banner">
-                <span>âš </span>
+                <span>⚠</span>
                 <div>
                   <strong>Menu API message</strong>
                   <p>{clientMenuError}</p>
@@ -1904,7 +1904,7 @@ export default function App({ session }: AppProps) {
             <section className="panel">
               <div className="menu-management-toolbar">
                 <div className="search-box">
-                  <span>âŒ•</span>
+                  <span>⌕</span>
                   <input
                     placeholder="Search item name, code or category..."
                     value={menuSearch}
@@ -1940,7 +1940,7 @@ export default function App({ session }: AppProps) {
                         <th>ITEM CODE</th>
                         <th>ITEM NAME</th>
                         <th>CATEGORY</th>
-                        <th>PRICE (â‚¹)</th>
+                        <th>PRICE (₹)</th>
                         <th>GST</th>
                         <th>AVAILABILITY</th>
                         <th>UPDATE</th>
@@ -1965,7 +1965,7 @@ export default function App({ session }: AppProps) {
                               {item.name}
                             </td>
 
-                            <td>{item.category || "â€”"}</td>
+                            <td>{item.category || "—"}</td>
 
                             <td>
                               <input
@@ -2001,7 +2001,7 @@ export default function App({ session }: AppProps) {
                             <td>
                               {item.gstRate
                                 ? `${item.gstRate}%`
-                                : "â€”"}
+                                : "—"}
                             </td>
 
                             <td>
@@ -2110,7 +2110,7 @@ export default function App({ session }: AppProps) {
             label="Total Orders"
             value={String(branchOrders.length)}
             note="Orders recorded"
-            icon="â–¤"
+            icon="▤"
           />
           <StatCard
             label="Total Sales"
@@ -2120,19 +2120,19 @@ export default function App({ session }: AppProps) {
                 .reduce((sum, order) => sum + order.total, 0)
             )}
             note="Excluding cancelled orders"
-            icon="â‚¹"
+            icon="₹"
           />
           <StatCard
             label="Completed Sales"
             value={money(completedSales)}
             note="Completed orders only"
-            icon="âœ“"
+            icon="✓"
           />
           <StatCard
             label="Items Sold"
             value={String(totalItemsSold)}
             note="Total item quantities"
-            icon="â˜·"
+            icon="☷"
           />
         </div>
 
@@ -2508,7 +2508,7 @@ export default function App({ session }: AppProps) {
                     <span>
                       {item.name}
                       <small>
-                        {money(item.price)} Â· GST {item.gst}%
+                        {money(item.price)} · GST {item.gst}%
                       </small>
                     </span>
                     <span>{item.quantity}</span>
@@ -2587,7 +2587,7 @@ export default function App({ session }: AppProps) {
                   >
                     <strong>{item.name}</strong>
                     <strong>{item.quantity}</strong>
-                    <span>â€”</span>
+                    <span>—</span>
                   </div>
                 ))}
 
@@ -2749,7 +2749,7 @@ export default function App({ session }: AppProps) {
               <strong>{session.staff.name || "User"}</strong>
               <span>{session.staff.role}</span>
             </div>
-            <span className="profile-menu">â€¢â€¢â€¢</span>
+            <span className="profile-menu">•••</span>
           </div>
         </div>
       </aside>
@@ -2799,7 +2799,7 @@ export default function App({ session }: AppProps) {
                 className="close-button"
                 onClick={() => setShowCheckout(false)}
               >
-                Ã—
+                ×
               </button>
             </div>
 
@@ -2807,7 +2807,7 @@ export default function App({ session }: AppProps) {
               {cart.map((item) => (
                 <div key={item.code}>
                   <span>
-                    {item.name} Ã— {item.quantity}
+                    {item.name} × {item.quantity}
                   </span>
                   <strong>{money(item.price * item.quantity)}</strong>
                 </div>
@@ -2861,7 +2861,7 @@ export default function App({ session }: AppProps) {
               className="primary-button checkout-button"
               onClick={createOrder}
             >
-              Confirm Order Â· {money(grandTotal)}
+              Confirm Order · {money(grandTotal)}
             </button>
           </div>
         </div>
@@ -2880,7 +2880,7 @@ export default function App({ session }: AppProps) {
               fontSize: "17px",
             }}
           >
-            Ã—
+            ×
           </button>
         </div>
       )}
