@@ -1,4 +1,4 @@
-﻿import { Server as HttpServer } from "node:http";
+import { Server as HttpServer } from "node:http";
 import { Server, Socket } from "socket.io";
 import jwt from "jsonwebtoken";
 import { prisma } from "./prisma";
@@ -6,7 +6,8 @@ import { prisma } from "./prisma";
 interface SocketUser {
   id: string;
   companyId: string;
-  outletId: string;
+  outletId: string | null;
+  expiresAt?: number;
 }
 
 interface AuthenticatedSocket extends Socket {
@@ -15,14 +16,21 @@ interface AuthenticatedSocket extends Socket {
 
 let io: Server | null = null;
 
+export function allowedOrigins(): string[] | true {
+  const list = (process.env.FRONTEND_URL ?? "")
+    .split(",")
+    .map(origin => origin.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+
+  return list.length ? list : true;
+}
+
 export function initializeSocket(httpServer: HttpServer): Server {
   if (io) return io;
 
   io = new Server(httpServer, {
     cors: {
-      origin: process.env.FRONTEND_URL
-        ? process.env.FRONTEND_URL.split(",")
-        : true,
+      origin: allowedOrigins(),
       methods: ["GET", "POST"]
     }
   });
@@ -60,14 +68,15 @@ export function initializeSocket(httpServer: HttpServer): Server {
         }
       });
 
-      if (!staff || !staff.outletId) {
+      if (!staff) {
         return next(new Error("Staff access denied"));
       }
 
       socket.user = {
         id: staff.id,
         companyId: staff.companyId,
-        outletId: staff.outletId
+        outletId: staff.outletId,
+        expiresAt: decoded.exp ? decoded.exp * 1000 : undefined
       };
 
       next();
@@ -84,17 +93,28 @@ export function initializeSocket(httpServer: HttpServer): Server {
       return;
     }
 
-    await socket.join(`outlet:${user.outletId}`);
+    // Drop the connection when the login token expires.
+    if (user.expiresAt) {
+      const timer = setTimeout(
+        () => socket.disconnect(true),
+        Math.max(0, user.expiresAt - Date.now())
+      );
+      socket.on("disconnect", () => clearTimeout(timer));
+    }
 
-    socket.emit("socket:ready", {
-      staffId: user.id,
-      outletId: user.outletId
-    });
-
-    socket.on("outlet:join", (payload, callback) => {
+    socket.on("outlet:join", async (payload, callback) => {
       const requestedOutletId = payload?.outletId;
 
-      if (requestedOutletId !== user.outletId) {
+      const allowed =
+        typeof requestedOutletId === "string" &&
+        (user.outletId
+          ? requestedOutletId === user.outletId
+          : Boolean(await prisma.outlet.findFirst({
+              where: { id: requestedOutletId, companyId: user.companyId, isActive: true },
+              select: { id: true }
+            }).catch(() => null)));
+
+      if (!allowed) {
         callback?.({
           success: false,
           message: "Access denied to this outlet"
@@ -102,9 +122,11 @@ export function initializeSocket(httpServer: HttpServer): Server {
         return;
       }
 
+      await socket.join(`outlet:${requestedOutletId}`);
+
       callback?.({
         success: true,
-        outletId: user.outletId
+        outletId: requestedOutletId
       });
     });
 
@@ -124,7 +146,7 @@ export function initializeSocket(httpServer: HttpServer): Server {
           where: {
             id: stationId,
             companyId: user.companyId,
-            outletId: user.outletId,
+            ...(user.outletId && { outletId: user.outletId }),
             isActive: true
           },
           select: {
@@ -153,6 +175,45 @@ export function initializeSocket(httpServer: HttpServer): Server {
         });
       }
     });
+
+    // Older event names, kept so that screens written against them still work.
+    socket.on("join-station", async (stationId: unknown) => {
+      const station = typeof stationId === "string"
+        ? await prisma.station.findFirst({
+            where: {
+              id: stationId,
+              companyId: user.companyId,
+              ...(user.outletId && { outletId: user.outletId }),
+              isActive: true
+            },
+            select: { id: true, name: true }
+          }).catch(() => null)
+        : null;
+
+      if (!station) {
+        socket.emit("station-error", { message: "Station not found or access denied" });
+        return;
+      }
+
+      await socket.join(`station:${station.id}`);
+      socket.emit("station-joined", { stationId: station.id, stationName: station.name });
+    });
+
+    // Outlet staff join their outlet; company-level staff join every outlet.
+    const outletIds = user.outletId
+      ? [user.outletId]
+      : (await prisma.outlet.findMany({
+          where: { companyId: user.companyId, isActive: true },
+          select: { id: true }
+        }).catch(() => [])).map(outlet => outlet.id);
+
+    await socket.join(outletIds.map(id => `outlet:${id}`));
+
+    socket.emit("socket:ready", {
+      staffId: user.id,
+      outletId: user.outletId,
+      outletIds
+    });
   });
 
   return io;
@@ -172,6 +233,17 @@ export function emitToStation(
   payload: unknown
 ): void {
   io?.to(`station:${stationId}`).emit(event, payload);
+}
+
+/** Each socket receives the event once, even if it is in several rooms. */
+export function emitToRooms(
+  outletId: string,
+  stationIds: string[],
+  event: string,
+  payload: unknown
+): void {
+  const rooms = [`outlet:${outletId}`, ...stationIds.map(id => `station:${id}`)];
+  io?.to(rooms).emit(event, payload);
 }
 
 export function getSocketServer(): Server | null {

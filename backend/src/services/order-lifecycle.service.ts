@@ -1,4 +1,4 @@
-﻿import { Prisma, OrderStatus } from "../generated/prisma/client";
+import { Prisma, OrderStatus } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
 import { getBusinessDate } from "./inventory.service";
 
@@ -28,7 +28,7 @@ type Result =
 async function retrySerializable<T>(
   operation: () => Promise<T>
 ): Promise<T> {
-  for (let attempt = 1; attempt <= 4; attempt++) {
+  for (let attempt = 1; attempt <= 8; attempt++) {
     try {
       return await operation();
     } catch (error) {
@@ -36,7 +36,8 @@ async function retrySerializable<T>(
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === "P2034";
 
-      if (!conflict || attempt === 4) throw error;
+      if (!conflict || attempt === 8) throw error;
+      await new Promise(resolve => setTimeout(resolve, Math.random() * 50 * attempt));
     }
   }
 

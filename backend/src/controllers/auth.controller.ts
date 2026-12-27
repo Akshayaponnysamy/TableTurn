@@ -1,3 +1,4 @@
+﻿
 import { Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -63,7 +64,7 @@ export async function login(req: Request, res: Response) {
       });
     }
 
-    // Generate token compatible with Socket.IO authentication
+    // Generate token
     const token = jwt.sign(
       { companyId: staff.companyId },
       secret,
@@ -73,6 +74,7 @@ export async function login(req: Request, res: Response) {
       }
     );
 
+    // Successful login
     return res.status(200).json({
       success: true,
       message: "Login successful",
@@ -88,6 +90,7 @@ export async function login(req: Request, res: Response) {
         }
       }
     });
+
   } catch (error) {
     console.error("Login error:", error);
 

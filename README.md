@@ -259,7 +259,7 @@ Latest recorded verification: TypeScript build successful and 3/3 automated test
 - Database relationships enforce company and outlet consistency.
 
 ##👨‍💻 Development Team
-
+---
 Project: TableTurn – Ordering and Kitchen Core
 
 Client: Shree Annapoorna Foods Pvt. Ltd.
@@ -281,3 +281,4 @@ Built with ❤️ by the TableTurn Development Team
 
 LogicVeda Web Development Internship 
 
+ are derived in the frontend.

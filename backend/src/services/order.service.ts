@@ -13,6 +13,16 @@ interface OrderItemInput {
 interface CreateOrderInput {
   outletId: string;
   items: OrderItemInput[];
+  clientRequestId?: string;
+  details?: OrderDetails;
+}
+
+export interface OrderDetails {
+  customerName?: string;
+  customerPhone?: string;
+  paymentMode?: string;
+  source?: string;
+  orderType?: string;
 }
 
 interface OrderUser {
@@ -28,9 +38,30 @@ export class OrderValidationError extends Error {
   }
 }
 
-const MAX_TRANSACTION_ATTEMPTS = 4;
+const MAX_TRANSACTION_ATTEMPTS = 8;
 
-export async function createOrder(
+/**
+ * Orders of one outlet compete for the same stock rows, so this instance runs
+ * them one at a time. Serializable transactions still protect the database
+ * when several instances are running.
+ */
+const outletQueues = new Map<string, Promise<unknown>>();
+
+export function createOrder(
+  input: CreateOrderInput,
+  user: OrderUser
+) {
+  const key = `${user.companyId}:${input.outletId}`;
+  const result = (outletQueues.get(key) ?? Promise.resolve())
+    .then(() => createOrderInTransaction(input, user));
+  const tail = result.catch(() => {}).then(() => {
+    if (outletQueues.get(key) === tail) outletQueues.delete(key);
+  });
+  outletQueues.set(key, tail);
+  return result;
+}
+
+async function createOrderInTransaction(
   input: CreateOrderInput,
   user: OrderUser
 ) {
@@ -208,6 +239,8 @@ export async function createOrder(
             data: {
               outletId: outlet.id,
               createdById: user.id,
+              clientRequestId: input.clientRequestId,
+              ...input.details,
               status: "PENDING",
               totalAmount,
               items: {
@@ -238,6 +271,8 @@ export async function createOrder(
         isSerializationConflict &&
         attempt < MAX_TRANSACTION_ATTEMPTS
       ) {
+        // Short random back-off so competing tills do not collide again.
+        await new Promise(resolve => setTimeout(resolve, Math.random() * 50 * attempt));
         continue;
       }
 

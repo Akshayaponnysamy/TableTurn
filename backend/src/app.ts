@@ -1,18 +1,20 @@
-﻿import express from "express";
+
+import express from "express";
 import cors from "cors";
+import { allowedOrigins } from "./lib/socket";
 import authRoutes from "./routes/auth.routes";
 import outletRoutes from "./routes/outlet.routes";
 import staffRoutes from "./routes/staff.routes";
 import stationRoutes from "./routes/station.routes";
 import orderRoutes from "./routes/order.routes";
 import menuRoutes from "./routes/menu.routes";
-import clientMenuRoutes from "./routes/client-menu.routes";
 import inventoryRoutes from "./routes/inventory.routes";
+import clientMenuRoutes from "./routes/client-menu.routes";
 
 const app = express();
 
-app.use(cors());
-app.use(express.json());
+app.use(cors({ origin: allowedOrigins() }));
+app.use(express.json({ limit: "1mb" }));
 
 app.get("/health", (_req, res) => {
   res.json({ status: "OK", message: "TableTurn backend is running" });
@@ -33,12 +35,11 @@ app.use("/api/v1/staff", staffRoutes);
 app.use("/api/v1/stations", stationRoutes);
 app.use("/api/v1/orders", orderRoutes);
 app.use("/api/v1/menu", menuRoutes);
-app.use("/api/v1/client-menu", clientMenuRoutes);
 app.use("/api/v1/inventory", inventoryRoutes);
+app.use("/api/v1/client-menu", clientMenuRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ success: false, message: "Route not found" });
 });
 
 export default app;
-

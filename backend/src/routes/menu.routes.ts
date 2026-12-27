@@ -9,9 +9,15 @@ import {
   deactivateMenuItem
 } from "../controllers/menu.controller";
 
+import { startMenuImport, getMenuImport } from "../controllers/menu-import.controller";
+
 const router = Router();
 
 router.use(authenticate);
+
+// Background CSV import (BullMQ)
+router.post("/import", authorize("menu:create"), startMenuImport);
+router.get("/import/:jobId", authorize("menu:create"), getMenuImport);
 
 router.get("/", authorize("menu:read"), getMenuItems);
 

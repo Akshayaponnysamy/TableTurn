@@ -9,7 +9,7 @@ import {
   StockUnavailableError,
   getBusinessDate
 } from "../services/inventory.service";
-import { emitToOutlet, emitToStation } from "../lib/socket";
+import { emitToOutlet, emitToRooms } from "../lib/socket";
 import { updateOrderStatus, cancelOrderSafely } from "../services/order-lifecycle.service";
 
 const orderInclude = {
@@ -25,26 +25,48 @@ function canAccessOutlet(user: any, outletId: string) {
   return !user.outletId || user.outletId === outletId;
 }
 
-async function emitOrderUpdate(order: any, event: string) {
-  emitToOutlet(order.outletId, event, order);
-
-  const stationIds = new Set<string>(
-    (order.items ?? [])
-      .map((item: any) => item.stationId)
-      .filter((id: any): id is string => Boolean(id))
-  );
-
-  for (const stationId of stationIds) {
-    emitToStation(stationId, event, order);
+/** Keeps only known, short text fields from the request body. */
+function readDetails(body: any) {
+  const details: Record<string, string> = {};
+  for (const key of ["customerName", "customerPhone", "paymentMode", "source", "orderType"]) {
+    const value = body?.[key];
+    if (typeof value === "string" && value.trim()) details[key] = value.trim().slice(0, 100);
   }
+  return details;
+}
+
+/** An order this user already created with the same request id, if any. */
+function findReplay(req: Request, outletId: string, clientRequestId: string) {
+  return prisma.order.findFirst({
+    where: {
+      outletId,
+      clientRequestId,
+      createdById: req.user!.id,
+      outlet: { companyId: req.user!.companyId }
+    },
+    include: orderInclude
+  });
+}
+
+async function emitOrderUpdate(order: any, event: string) {
+  const stationIds = (order.items ?? [])
+    .map((item: any) => item.stationId)
+    .filter((id: any): id is string => Boolean(id));
+
+  emitToRooms(order.outletId, stationIds, event, order);
 }
 
 export async function createOrderController(
   req: Request,
   res: Response
 ) {
+  const requestId =
+    typeof req.body?.clientRequestId === "string"
+      ? req.body.clientRequestId.trim().slice(0, 100) || undefined
+      : undefined;
+
   try {
-    const { outletId, items } = req.body;
+    const { outletId, items } = req.body ?? {};
 
     if (
       typeof outletId !== "string" ||
@@ -58,8 +80,20 @@ export async function createOrderController(
       });
     }
 
+    if (requestId) {
+      const existing = await findReplay(req, outletId.trim(), requestId);
+      if (existing) {
+        return res.json({ success: true, message: "Order already created", data: existing });
+      }
+    }
+
     const order = await createOrder(
-      { outletId: outletId.trim(), items },
+      {
+        outletId: outletId.trim(),
+        items,
+        clientRequestId: requestId,
+        details: readDetails(req.body)
+      },
       {
         id: req.user!.id,
         companyId: req.user!.companyId,
@@ -85,19 +119,11 @@ export async function createOrderController(
       }
     });
 
-    emitToOutlet(outletId, "order:created", order);
-    emitToOutlet(outletId, "inventory:updated", {
-      outletId,
+    emitToOutlet(order.outletId, "inventory:updated", {
+      outletId: order.outletId,
       items: inventory
     });
-
-    for (const stationId of new Set(
-      inventory
-        .map(item => item.assignedStationId)
-        .filter((id): id is string => Boolean(id))
-    )) {
-      emitToStation(stationId, "order:created", order);
-    }
+    await emitOrderUpdate(order, "order:created");
 
     return res.status(201).json({
       success: true,
@@ -105,6 +131,14 @@ export async function createOrderController(
       data: order
     });
   } catch (error) {
+    // A simultaneous retry may have lost the race to its twin.
+    if (requestId && typeof req.body.outletId === "string") {
+      const existing = await findReplay(req, req.body.outletId.trim(), requestId).catch(() => null);
+      if (existing) {
+        return res.json({ success: true, message: "Order already created", data: existing });
+      }
+    }
+
     if (error instanceof StockUnavailableError) {
       return res.status(409).json({
         success: false,

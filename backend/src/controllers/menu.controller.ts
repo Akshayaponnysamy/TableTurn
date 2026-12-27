@@ -2,6 +2,19 @@
 import { Request, Response } from "express";
 import { Prisma } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
+import { emitToOutlet } from "../lib/socket";
+
+/** Tells every outlet selling this item to reload its menu. */
+async function announceMenuChange(menuItemId: string) {
+  const rows = await prisma.outletMenuItem.findMany({
+    where: { menuItemId },
+    select: { outletId: true }
+  }).catch(() => []);
+
+  for (const { outletId } of rows) {
+    emitToOutlet(outletId, "inventory:updated", { outletId, items: [] });
+  }
+}
 
 export async function createMenuItem(req: Request, res: Response) {
   try {
@@ -145,6 +158,8 @@ export async function updateMenuItem(req: Request, res: Response) {
       data
     });
 
+    await announceMenuChange(updated.id);
+
     return res.json({
       success: true,
       message: "Menu item updated successfully",
@@ -175,6 +190,8 @@ export async function deactivateMenuItem(req: Request, res: Response) {
         message: "Menu item not found"
       });
     }
+
+    await announceMenuChange(String(req.params.id));
 
     return res.json({
       success: true,

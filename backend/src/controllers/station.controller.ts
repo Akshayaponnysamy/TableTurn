@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { prisma } from "../lib/prisma";
+import { outsideOwnOutlet } from "../utils/outlet-scope";
 
 const stationSelect = {
   id: true,
@@ -20,6 +21,10 @@ export async function createStation(req: Request, res: Response) {
         success: false,
         message: "Station name and outletId are required"
       });
+    }
+
+    if (outsideOwnOutlet(req, outletId)) {
+      return res.status(403).json({ success: false, message: "You cannot access this outlet" });
     }
 
     const outlet = await prisma.outlet.findFirst({
@@ -126,6 +131,13 @@ export async function updateStation(req: Request, res: Response) {
       });
     }
 
+    if (
+      outsideOwnOutlet(req, existing.outletId) ||
+      (outletId !== undefined && outsideOwnOutlet(req, outletId))
+    ) {
+      return res.status(403).json({ success: false, message: "You cannot access this outlet" });
+    }
+
     if (outletId !== undefined) {
       const outlet = await prisma.outlet.findFirst({
         where: { id: outletId, companyId, isActive: true }
@@ -179,6 +191,10 @@ export async function deactivateStation(req: Request, res: Response) {
         success: false,
         message: "Station not found"
       });
+    }
+
+    if (outsideOwnOutlet(req, station.outletId)) {
+      return res.status(403).json({ success: false, message: "You cannot access this outlet" });
     }
 
     const updated = await prisma.station.update({
