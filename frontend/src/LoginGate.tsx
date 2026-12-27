@@ -6,7 +6,11 @@ import "./LoginGate.css";
 
 type Session = LoginResponse["data"];
 
-export default function LoginGate({ children }: { children: ReactNode }) {
+export default function LoginGate({
+  children,
+}: {
+  children: (session: Session) => ReactNode;
+}) {
   const [session, setSession] = useState<Session | null>(null);
   const [companyId, setCompanyId] = useState("");
   const [email, setEmail] = useState("");
@@ -40,7 +44,7 @@ export default function LoginGate({ children }: { children: ReactNode }) {
           {session.staff.name}{" "}
           <button onClick={() => setSession(null)}>Logout</button>
         </div>
-        {children}
+               {children(session)} 
       </>
     );
   }

@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import {
   categories as sourceCategories,
@@ -6,6 +5,7 @@ import {
 } from "./menuData";
 import "./App.css";
 import Pongal from "./Pongal";
+import type { LoginResponse } from "./services/auth";
 
 /* -------------------------------------------------------
    TYPES
@@ -91,8 +91,12 @@ const ORDERS_STORAGE_KEY = "tableturn_demo_orders";
 const BRANCH_MENU_STORAGE_KEY = "tableturn_branch_menu";
 const SELECTED_BRANCH_KEY = "tableturn_selected_branch";
 
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  "https://tableturn-backend-staging.onrender.com";
 
-const API_URL = `${import.meta.env.VITE_API_BASE_URL}/api/v1/health`;
+const API_URL = `${API_BASE_URL}/api/v1/health`;
+
 const NO_IMAGE =
   "data:image/svg+xml;charset=UTF-8," +
   encodeURIComponent(`
@@ -242,7 +246,14 @@ function todayDate(): string {
    MAIN APP
 ------------------------------------------------------- */
 
-export default function App() {
+type AppProps = {
+  session: LoginResponse["data"];
+};
+
+export default function App({ session }: AppProps) {
+  // Session is passed from LoginGate and will be used for API integration.
+  void session;
+
   const [page, setPage] = useState<Page>("Dashboard");
 
   const [selectedBranch, setSelectedBranch] =
@@ -265,11 +276,9 @@ export default function App() {
 
   const [payment, setPayment] = useState("Cash");
 
-  // Four order sources
   const [orderSource, setOrderSource] =
     useState<OrderSource>("Counter");
 
-  // Three order types
   const [channel, setChannel] =
     useState<OrderType>("Dine In");
 
