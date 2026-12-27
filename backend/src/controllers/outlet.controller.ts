@@ -1,5 +1,7 @@
-﻿import { Request, Response } from "express";
+
+import { Request, Response } from "express";
 import { prisma } from "../lib/prisma";
+import { outsideOwnOutlet } from "../utils/outlet-scope";
 
 function isDuplicateError(error: unknown): boolean {
   return (
@@ -123,6 +125,9 @@ export async function getOutletById(req: Request, res: Response) {
 export async function updateOutlet(req: Request, res: Response) {
   try {
     const id = String(req.params.id);
+    if (outsideOwnOutlet(req, id)) {
+      return res.status(403).json({ success: false, message: "You cannot access this outlet" });
+    }
     const data: { name?: string; code?: string } = {};
 
     if (req.body.name !== undefined) {
@@ -197,6 +202,9 @@ export async function updateOutlet(req: Request, res: Response) {
 export async function deactivateOutlet(req: Request, res: Response) {
   try {
     const id = String(req.params.id);
+    if (outsideOwnOutlet(req, id)) {
+      return res.status(403).json({ success: false, message: "You cannot access this outlet" });
+    }
 
     const existing = await prisma.outlet.findFirst({
       where: {

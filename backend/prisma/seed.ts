@@ -1,4 +1,4 @@
-﻿import "dotenv/config";
+import "dotenv/config";
 import { PrismaClient } from "../src/generated/prisma/client";
 import * as bcrypt from "bcryptjs";
 
@@ -77,7 +77,11 @@ async function main() {
 
   // Demo OWNER account
   const email = "owner@tableturn.test";
-  const passwordHash = await bcrypt.hash("TableTurn@123", 10);
+  const password = process.env.SEED_OWNER_PASSWORD || "TableTurn@123";
+  if (process.env.NODE_ENV === "production" && !process.env.SEED_OWNER_PASSWORD) {
+    throw new Error("Set SEED_OWNER_PASSWORD before seeding a production database");
+  }
+  const passwordHash = await bcrypt.hash(password, 10);
 
   const owner = await prisma.staff.upsert({
     where: {
@@ -111,7 +115,7 @@ async function main() {
   console.log("Owner ID:", owner.id);
   console.log("Login Company ID:", companyA.id);
   console.log("Login Email:", email);
-  console.log("Login Password:", "TableTurn@123");
+  console.log("Login Password:", process.env.SEED_OWNER_PASSWORD ? "(SEED_OWNER_PASSWORD)" : password);
   console.log("============================================\n");
 }
 

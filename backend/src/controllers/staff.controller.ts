@@ -1,7 +1,8 @@
-﻿import { Request, Response } from "express";
+import { Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import { StaffRole } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
+import { outsideOwnOutlet } from "../utils/outlet-scope";
 
 const staffSelect = {
   id: true,
@@ -58,6 +59,10 @@ export async function createStaff(req: Request, res: Response) {
         success: false,
         message: "Only OWNER can assign OWNER or ADMIN role"
       });
+    }
+
+    if (outsideOwnOutlet(req, outletId)) {
+      return res.status(403).json({ success: false, message: "You cannot access this outlet" });
     }
 
     if (outletId) {
@@ -196,6 +201,13 @@ export async function updateStaff(req: Request, res: Response) {
       });
     }
 
+    if (
+      outsideOwnOutlet(req, existing.outletId) ||
+      (outletId !== undefined && outsideOwnOutlet(req, outletId))
+    ) {
+      return res.status(403).json({ success: false, message: "You cannot access this outlet" });
+    }
+
     if (outletId) {
       const outlet = await prisma.outlet.findFirst({
         where: { id: outletId, companyId, isActive: true }
@@ -280,6 +292,10 @@ export async function deactivateStaff(req: Request, res: Response) {
         success: false,
         message: "Only OWNER can deactivate OWNER or ADMIN accounts"
       });
+    }
+
+    if (outsideOwnOutlet(req, staff.outletId)) {
+      return res.status(403).json({ success: false, message: "You cannot access this outlet" });
     }
 
     const updated = await prisma.staff.update({
