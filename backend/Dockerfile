@@ -27,6 +27,3 @@ COPY --from=builder /app/dist ./dist
 EXPOSE 5000
 
 CMD ["npm", "start"]
-
-
-
