@@ -1,0 +1,87 @@
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Staff roles
+enum StaffRole {
+  OWNER
+  ADMIN
+  MANAGER
+  CAPTAIN
+  KITCHEN
+  CASHIER
+}
+
+// Company
+model Company {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  outlets Outlet[]
+  staff   Staff[]
+}
+
+// Company outlets
+model Outlet {
+  id        String   @id @default(cuid())
+  name      String
+  code      String
+  companyId String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  stations Station[]
+  staff    Staff[]
+
+  @@unique([companyId, code])
+  @@unique([id, companyId])
+  @@index([companyId])
+}
+
+// Kitchen stations
+model Station {
+  id        String   @id @default(cuid())
+  name      String
+  outletId  String
+  companyId String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  outlet Outlet @relation(fields: [outletId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([outletId, name])
+  @@unique([id, companyId])
+  @@index([companyId])
+}
+
+// Company staff and permissions role
+model Staff {
+  id        String    @id @default(cuid())
+  name      String
+  email     String
+  passwordHash String
+  role      StaffRole @default(CAPTAIN)
+  companyId String
+  outletId  String?
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  outlet  Outlet? @relation(fields: [outletId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([companyId, email])
+  @@index([companyId])
+  @@index([outletId])
+}
