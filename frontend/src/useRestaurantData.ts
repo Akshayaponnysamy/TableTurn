@@ -97,7 +97,7 @@ export function useRestaurantData(
         setOutlets(
           list.filter(
             (outlet) =>
-              outlet.isActive && (!staff.outletId || outlet.id === staff.outletId)
+              outlet.isActive && ((staff.role === "OWNER" || staff.role === "ADMIN") || !staff.outletId || outlet.id === staff.outletId)
           )
         );
       })
@@ -116,7 +116,7 @@ export function useRestaurantData(
     return () => {
       active = false;
     };
-  }, [token, staff.outletId, report, attempt]);
+  }, [token, staff.outletId, staff.role, report, attempt]);
 
   const refreshOutlet = useCallback(
     async (outletId: string) => {

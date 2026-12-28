@@ -22,7 +22,7 @@ const orderInclude = {
 };
 
 function canAccessOutlet(user: any, outletId: string) {
-  return !user.outletId || user.outletId === outletId;
+  return user.role === "OWNER" || user.role === "ADMIN" || !user.outletId || user.outletId === outletId;
 }
 
 /** Keeps only known, short text fields from the request body. */
@@ -97,7 +97,8 @@ export async function createOrderController(
       {
         id: req.user!.id,
         companyId: req.user!.companyId,
-        outletId: req.user!.outletId
+        outletId: req.user!.outletId,
+        role: req.user!.role
       }
     );
 
@@ -369,7 +370,8 @@ export async function updateOrderStatusController(
       orderId,
       req.user!.companyId,
       req.user!.outletId,
-      status as OrderStatus
+      status as OrderStatus,
+      req.user!.role
     );
 
     if (result.kind === "NOT_FOUND") {
@@ -420,7 +422,8 @@ export async function cancelOrderController(
     const result = await cancelOrderSafely(
       orderId,
       req.user!.companyId,
-      req.user!.outletId
+      req.user!.outletId,
+      req.user!.role
     );
 
     if (result.kind === "NOT_FOUND") {

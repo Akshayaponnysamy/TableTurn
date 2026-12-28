@@ -1,5 +1,4 @@
-
-import { StaffRole } from "../generated/prisma/client";
+﻿import { StaffRole } from "../generated/prisma/client";
 
 export const rolePermissions: Record<StaffRole, string[]> = {
   OWNER: ["*"],
@@ -8,15 +7,17 @@ export const rolePermissions: Record<StaffRole, string[]> = {
     "outlet:read", "outlet:create", "outlet:update",
     "staff:read", "staff:create", "staff:update",
     "station:read", "station:create", "station:update",
-    "menu:read", "menu:create", "menu:update", "inventory:update",
-    "order:create", "order:read", "order:update", "inventory:update", "order:refund", "inventory:update"
+    "menu:read", "menu:create", "menu:update",
+    "inventory:update",
+    "order:create", "order:read", "order:update", "order:refund"
   ],
 
   MANAGER: [
     "outlet:read", "staff:read", "staff:create",
     "station:read", "station:create", "station:update",
-    "menu:read", "menu:create", "menu:update", "inventory:update",
-    "order:create", "order:read", "order:update", "inventory:update"
+    "menu:read", "menu:create", "menu:update",
+    "inventory:update",
+    "order:create", "order:read", "order:update"
   ],
 
   CAPTAIN: [

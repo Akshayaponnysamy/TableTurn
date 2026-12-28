@@ -1,4 +1,4 @@
-
+﻿
 import "dotenv/config";
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -26,6 +26,7 @@ let outletB = "";
 let stationA = "";
 let staffA = "";
 let tokenA = "";
+let tokenManager = "";
 
 const clients: ClientSocket[] = [];
 
@@ -40,7 +41,22 @@ function connect(token: string): Promise<ClientSocket> {
 
         clients.push(socket);
 
-        socket.once("connect", () => resolve(socket));
+        let connected = false;
+        let ready = false;
+
+        const finish = () => {
+            if (connected && ready) resolve(socket);
+        };
+
+        socket.once("connect", () => {
+            connected = true;
+            finish();
+        });
+
+        socket.once("socket:ready", () => {
+            ready = true;
+            finish();
+        });
 
         socket.once("connect_error", (error) => {
             reject(error);
@@ -151,6 +167,25 @@ before(async () => {
         }
     );
 
+    const manager = await prisma.staff.create({
+        data: {
+            name: "Socket Test Manager",
+            email: `socket-manager-${Date.now()}@example.com`,
+            passwordHash: await bcrypt.hash("TestPassword123!", 10),
+            role: StaffRole.MANAGER,
+            companyId,
+            outletId: outletA
+        }
+    });
+
+    tokenManager = jwt.sign(
+        { companyId },
+        secret,
+        {
+            subject: manager.id,
+            expiresIn: "1h"
+        }
+    );
     httpServer = createServer(app);
     socketServer = initializeSocket(httpServer);
 
@@ -224,8 +259,25 @@ test("Invalid JWT is rejected", async () => {
     );
 });
 
-test("Staff cannot join another outlet", async () => {
+test("OWNER can join another active outlet in the same company", async () => {
     const socket = await connect(tokenA);
+
+    const result = await joinRoom(socket, "outlet:join", {
+        outletId: outletB
+    });
+
+    assert.equal(result.success, true);
+
+    assert.equal(
+        socketServer.sockets.adapter.rooms
+            .get(`outlet:${outletB}`)
+            ?.has(socket.id!),
+        true
+    );
+});
+
+test("MANAGER cannot join another outlet in the same company", async () => {
+    const socket = await connect(tokenManager);
 
     const result = await joinRoom(socket, "outlet:join", {
         outletId: outletB

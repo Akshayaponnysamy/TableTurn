@@ -29,6 +29,8 @@ interface OrderUser {
   id: string;
   companyId: string;
   outletId: string | null;
+  role?: string;
+
 }
 
 export class OrderValidationError extends Error {
@@ -75,7 +77,7 @@ async function createOrderInTransaction(
     );
   }
 
-  if (user.outletId && user.outletId !== input.outletId) {
+  if (user.outletId && user.outletId !== input.outletId && user.role !== "OWNER" && user.role !== "ADMIN") {
     throw new OrderValidationError(
       "You cannot access this outlet"
     );
