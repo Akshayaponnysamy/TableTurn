@@ -8,7 +8,6 @@ export async function login(req: Request, res: Response) {
   try {
     const { companyId, email, password } = req.body ?? {};
 
-    // Validate input
     if (
       typeof companyId !== "string" ||
       typeof email !== "string" ||
@@ -23,16 +22,18 @@ export async function login(req: Request, res: Response) {
       });
     }
 
-    // Find active staff account
+    const normalizedCompanyId = companyId.trim();
+    const normalizedEmail = email.trim().toLowerCase();
+
+    // Find staff inside the requested company only
     const staff = await prisma.staff.findFirst({
       where: {
-        companyId: companyId.trim(),
-        email: email.trim().toLowerCase(),
+        companyId: normalizedCompanyId,
+        email: normalizedEmail,
         isActive: true
       }
     });
 
-    // Verify credentials
     if (!staff) {
       return res.status(401).json({
         success: false,
@@ -40,6 +41,7 @@ export async function login(req: Request, res: Response) {
       });
     }
 
+    // Verify password
     const passwordValid = await bcrypt.compare(
       password,
       staff.passwordHash
@@ -52,11 +54,10 @@ export async function login(req: Request, res: Response) {
       });
     }
 
-    // Verify JWT secret
     const secret = process.env.JWT_SECRET;
 
     if (!secret) {
-      console.error("Login error: JWT_SECRET is missing");
+      console.error("JWT_SECRET is missing");
 
       return res.status(500).json({
         success: false,
@@ -64,9 +65,11 @@ export async function login(req: Request, res: Response) {
       });
     }
 
-    // Generate token
+    // Generate JWT
     const token = jwt.sign(
-      { companyId: staff.companyId },
+      {
+        companyId: staff.companyId
+      },
       secret,
       {
         subject: staff.id,
@@ -74,7 +77,6 @@ export async function login(req: Request, res: Response) {
       }
     );
 
-    // Successful login
     return res.status(200).json({
       success: true,
       message: "Login successful",
