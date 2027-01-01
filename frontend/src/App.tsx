@@ -181,6 +181,7 @@ export default function App({ session }: AppProps) {
   // The backend allows a saved branch only while this account can still use it.
   const [outletChoices, setOutletChoices] = useState<string[]>([]);
   const [clientMenu, setClientMenu] = useState<ClientMenuItem[]>([]);
+  const [clientMenuVersion, setClientMenuVersion] = useState(0);
   const [, setClientMenuLoading] = useState(false);
   const [, setClientMenuError] = useState("");
 
@@ -229,7 +230,7 @@ export default function App({ session }: AppProps) {
     return () => {
       cancelled = true;
     };
-  }, [token, selectedBranch]);
+  }, [token, selectedBranch, clientMenuVersion]);
   const selectedStation = data.stations.some((s) => s.id === chosenStation)
     ? chosenStation
     : "";
@@ -1698,6 +1699,7 @@ icon="◉"
                 canEdit={canEditMenu}
                 inventory={data.byOutlet[selectedBranch]?.inventory ?? []}
                 onInventoryChanged={() => void data.refreshOutlet(selectedBranch)}
+                onClientMenuChanged={() => setClientMenuVersion((version) => version + 1)}
               />
             )}
           </>
