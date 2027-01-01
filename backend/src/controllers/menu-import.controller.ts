@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { prisma } from "../lib/prisma";
+import { canAccessAnyOutlet } from "../utils/outlet-scope";
 import { enqueueImport, findImport, importsEnabled } from "../queues/menu-import.queue";
 import { MAX_IMPORT_ROWS, parseCsv } from "../services/menu-import.service";
 
@@ -23,7 +24,7 @@ export async function startMenuImport(req: Request, res: Response) {
   if (!rows.length) return fail(res, 400, "The file has no rows");
   if (rows.length > MAX_IMPORT_ROWS) return fail(res, 400, `Maximum ${MAX_IMPORT_ROWS} rows per file`);
 
-  if (req.user!.outletId && outletId && req.user!.outletId !== outletId) {
+  if (!canAccessAnyOutlet(req.user!.role) && req.user!.outletId && outletId && req.user!.outletId !== outletId) {
     return fail(res, 403, "You cannot access this outlet");
   }
 

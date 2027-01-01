@@ -48,7 +48,9 @@ export async function updateOrderStatus(
   orderId: string,
   companyId: string,
   outletId: string | null,
-  nextStatus: OrderStatus
+  nextStatus: OrderStatus,
+  role?: string
+
 ): Promise<Result> {
   return retrySerializable(() =>
     prisma.$transaction(async (tx) => {
@@ -61,7 +63,7 @@ export async function updateOrderStatus(
 
       if (!order) return { kind: "NOT_FOUND" };
 
-      if (outletId && order.outletId !== outletId) {
+      if (outletId && order.outletId !== outletId && role !== "OWNER" && role !== "ADMIN") {
         return { kind: "FORBIDDEN" };
       }
 
@@ -100,7 +102,9 @@ export async function updateOrderStatus(
 export async function cancelOrderSafely(
   orderId: string,
   companyId: string,
-  outletId: string | null
+  outletId: string | null,
+  role?: string
+
 ): Promise<Result> {
   return retrySerializable(() =>
     prisma.$transaction(async (tx) => {
@@ -114,7 +118,7 @@ export async function cancelOrderSafely(
 
       if (!order) return { kind: "NOT_FOUND" };
 
-      if (outletId && order.outletId !== outletId) {
+      if (outletId && order.outletId !== outletId && role !== "OWNER" && role !== "ADMIN") {
         return { kind: "FORBIDDEN" };
       }
 

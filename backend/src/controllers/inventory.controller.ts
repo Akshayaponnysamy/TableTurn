@@ -1,5 +1,6 @@
-﻿import { Request, Response } from "express";
+import { Request, Response } from "express";
 import { prisma } from "../lib/prisma";
+import { canAccessAnyOutlet } from "../utils/outlet-scope";
 import { getBusinessDate } from "../services/inventory.service";
 import { emitToOutlet } from "../lib/socket";
 
@@ -38,7 +39,7 @@ export async function getOutletInventory(
   try {
     const outletId = String(req.params.outletId);
 
-    if (req.user!.outletId && req.user!.outletId !== outletId) {
+    if (!canAccessAnyOutlet(req.user!.role) && req.user!.outletId && req.user!.outletId !== outletId) {
       return res.status(403).json({
         success: false,
         message: "You cannot access this outlet"
@@ -148,7 +149,7 @@ export async function assignMenuToOutlet(
       });
     }
 
-    if (req.user!.outletId && req.user!.outletId !== outletId) {
+    if (!canAccessAnyOutlet(req.user!.role) && req.user!.outletId && req.user!.outletId !== outletId) {
       return res.status(403).json({
         success: false,
         message: "You cannot access this outlet"
@@ -309,6 +310,7 @@ export async function updateOutletInventory(
     } = req.body;
 
     if (
+      !canAccessAnyOutlet(req.user!.role) &&
       req.user!.outletId &&
       req.user!.outletId !== outletId
     ) {

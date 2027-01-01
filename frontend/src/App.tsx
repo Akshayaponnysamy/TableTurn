@@ -6,10 +6,10 @@ import {
   ApiError,
   checkBackendHealth,
   createOrder as createOrderRequest,
+  getClientMenu,
   cancelOrder as cancelOrderRequest,
   setOrderStatus,
-  updateInventory,
-  updateMenuPrice,
+  type ClientMenuItem,
   type OrderStatus,
 } from "./services/api";
 import {
@@ -17,7 +17,6 @@ import {
   remaining,
   toMenuItem,
   toOrders,
-  type CartLine,
   type MenuItem,
   type Order,
   type OrderSource,
@@ -40,7 +39,27 @@ type Page =
   | "Reports"
   | "Pongal Bookings";
 
-type CartEntry = { menuItemId: string; quantity: number };
+type CartEntry = {
+  clientMenuItemId: string;
+  quantity: number;
+};
+
+type ClientCartLine = {
+  clientMenuItemId: string;
+  operationalMenuItemId: string;
+  menuItemId: string;
+  name: string;
+  price: number;
+  gst: number;
+  quantity: number;
+};
+
+type OrderingMenuItem = MenuItem & {
+  clientMenuItemId: string;
+  operationalMenuItemId: string | null;
+  isAvailable: boolean;
+  inventoryAvailable: boolean;
+};
 
 type PrintType = "token" | "bill" | "kitchen" | "dayclose";
 
@@ -135,6 +154,13 @@ export default function App({ session }: AppProps) {
   const canCreateOrders = staff.role !== "KITCHEN";
   const canUpdateOrders = ["OWNER", "ADMIN", "MANAGER", "KITCHEN"].includes(staff.role);
   const canEditMenu = ["OWNER", "ADMIN", "MANAGER"].includes(staff.role);
+  const canAccessPongal = [
+    "OWNER",
+    "ADMIN",
+    "MANAGER",
+    "KITCHEN",
+    "CASHIER",
+  ].includes(staff.role);
 
   const [page, setPage] = useState<Page>("Dashboard");
 
@@ -154,6 +180,9 @@ export default function App({ session }: AppProps) {
   const [busyId, setBusyId] = useState("");
   // The backend allows a saved branch only while this account can still use it.
   const [outletChoices, setOutletChoices] = useState<string[]>([]);
+  const [clientMenu, setClientMenu] = useState<ClientMenuItem[]>([]);
+  const [, setClientMenuLoading] = useState(false);
+  const [, setClientMenuError] = useState("");
 
   const selectedBranch =
     chosenBranch === ALL_BRANCHES && outletChoices.length > 1
@@ -163,6 +192,44 @@ export default function App({ session }: AppProps) {
         : outletChoices[0] ?? "";
 
   const data = useRestaurantData(token, staff, selectedBranch, chosenStation);
+
+  const selectedOutlet = (data.outlets ?? []).find(
+    (outlet) => outlet.id === selectedBranch
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!selectedBranch || selectedBranch === ALL_BRANCHES) {
+      setClientMenu([]);
+      setClientMenuLoading(false);
+      setClientMenuError("");
+      return;
+    }
+
+    setClientMenuLoading(true);
+    setClientMenuError("");
+
+    getClientMenu(token, selectedBranch)
+      .then((items) => {
+        if (!cancelled) setClientMenu(items);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setClientMenu([]);
+          setClientMenuError(
+            error instanceof Error ? error.message : "Unable to load menu."
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setClientMenuLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, selectedBranch]);
   const selectedStation = data.stations.some((s) => s.id === chosenStation)
     ? chosenStation
     : "";
@@ -172,7 +239,7 @@ export default function App({ session }: AppProps) {
       (data.outlets ?? []).map((outlet) => ({
         id: outlet.id,
         name: outlet.name,
-        location: outlet.code || "—",
+        location: outlet.code || "—"
       })),
     [data.outlets]
   );
@@ -200,7 +267,6 @@ export default function App({ session }: AppProps) {
 
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
-  const [menuSearch, setMenuSearch] = useState("");
   const [customer, setCustomer] = useState("");
   const [phone, setPhone] = useState("");
 
@@ -221,6 +287,7 @@ export default function App({ session }: AppProps) {
   const printOrder = orders.find((order) => order.id === printOrderId) ?? null;
   const [printType, setPrintType] = useState<PrintType>("bill");
   const [showCheckout, setShowCheckout] = useState(false);
+
 
   useEffect(() => {
     if (!selectedBranch) return;
@@ -255,33 +322,66 @@ export default function App({ session }: AppProps) {
      BRANCH MENU
   ------------------------------------------------------- */
 
-  const currentMenu: MenuItem[] = useMemo(() => {
-    const ids =
-      selectedBranch === ALL_BRANCHES
-        ? branches.map((branch) => branch.id)
-        : [selectedBranch];
+  const currentMenu: OrderingMenuItem[] = useMemo(() => {
+    if (!selectedBranch || selectedBranch === ALL_BRANCHES) return [];
 
-    // "All Branches" lists each menu item once.
-    const items = new Map<string, MenuItem>();
-    ids.forEach((id) => {
-      data.byOutlet[id]?.inventory
-        .filter((row) => row.menuItem.isActive)
-        .forEach((row) => {
-          const item = toMenuItem(row);
-          if (!items.get(item.menuItemId) || isActive(item)) {
-            items.set(item.menuItemId, item);
-          }
-        });
+    const inventory = data.byOutlet[selectedBranch]?.inventory ?? [];
+
+    return clientMenu.map((clientItem) => {
+      const branchPrice = clientItem.outletPrices[0];
+      const rawPrice = branchPrice?.price;
+
+      const parsedPrice =
+        rawPrice === null || rawPrice === undefined || rawPrice === ""
+          ? null
+          : Number(rawPrice);
+
+      const price =
+        parsedPrice !== null && Number.isFinite(parsedPrice)
+          ? parsedPrice
+          : null;
+
+      const inventoryRow = clientItem.operationalMenuItemId
+        ? inventory.find(
+            (row) => row.menuItemId === clientItem.operationalMenuItemId
+          )
+        : undefined;
+
+      const mapped = inventoryRow ? toMenuItem(inventoryRow) : null;
+
+      return {
+        code: clientItem.clientItemCode ?? mapped?.code ?? "",
+        name: clientItem.name,
+        category: clientItem.category || mapped?.category || "Uncategorized",
+        price,
+        gst: clientItem.gstRate ?? mapped?.gst ?? "0",
+        active: clientItem.isActive ? "Y" : "N",
+        image: mapped?.image ?? "",
+        menuItemId:
+          mapped?.menuItemId ?? clientItem.operationalMenuItemId ?? "",
+        inventoryId: mapped?.inventoryId ?? "",
+        stockCount: mapped?.stockCount ?? 0,
+        dailyLimit: mapped?.dailyLimit ?? null,
+        dailySold: mapped?.dailySold ?? 0,
+        clientMenuItemId: clientItem.id,
+        operationalMenuItemId: clientItem.operationalMenuItemId,
+        isAvailable: branchPrice?.isAvailable ?? false,
+        inventoryAvailable: Boolean(inventoryRow?.isAvailable),
+      };
     });
+  }, [clientMenu, data.byOutlet, selectedBranch]);
 
-    return [...items.values()];
-  }, [branches, data.byOutlet, selectedBranch]);
+  const categories = useMemo(() => {
+    const unique = Array.from(
+      new Set(
+        currentMenu
+          .map((item) => item.category)
+          .filter((value) => value && value !== "All")
+      )
+    );
 
-  const categories = useMemo(
-    () => ["All", ...new Set(currentMenu.map((item) => item.category))],
-    [currentMenu]
-  );
-
+    return ["All", ...unique];
+  }, [currentMenu]);
   const filteredMenu = useMemo(() => {
     return currentMenu.filter((item) => {
       const matchesCategory =
@@ -294,18 +394,6 @@ export default function App({ session }: AppProps) {
       return matchesCategory && matchesSearch;
     });
   }, [currentMenu, category, search]);
-
-  const filteredManagementMenu = useMemo(() => {
-    return currentMenu.filter((item) => {
-      const term = menuSearch.toLowerCase();
-
-      return (
-        item.name.toLowerCase().includes(term) ||
-        item.code.toLowerCase().includes(term) ||
-        item.category.toLowerCase().includes(term)
-      );
-    });
-  }, [currentMenu, menuSearch]);
 
   /* -------------------------------------------------------
      BRANCH FILTERED ORDERS
@@ -343,12 +431,25 @@ export default function App({ session }: AppProps) {
      CART CALCULATIONS
   ------------------------------------------------------- */
 
-  // Name and price always come from the latest server menu.
-  const cart: CartLine[] = cartEntries.flatMap((entry) => {
-    const item = currentMenu.find((m) => m.menuItemId === entry.menuItemId);
-    if (!item || item.price === null) return [];
+  // Cart details are rebuilt from the latest client menu and inventory.
+  const cart: ClientCartLine[] = cartEntries.flatMap((entry) => {
+    const item = currentMenu.find(
+      (menuItem) => menuItem.clientMenuItemId === entry.clientMenuItemId
+    );
+
+    if (
+      !item ||
+      item.price === null ||
+      !item.operationalMenuItemId ||
+      !item.inventoryAvailable
+    ) {
+      return [];
+    }
+
     return [
       {
+        clientMenuItemId: item.clientMenuItemId,
+        operationalMenuItemId: item.operationalMenuItemId,
         menuItemId: item.menuItemId,
         name: item.name,
         price: item.price,
@@ -376,62 +477,88 @@ export default function App({ session }: AppProps) {
     0
   );
 
-  function getQuantity(menuItemId: string): number {
-    return cart.find((item) => item.menuItemId === menuItemId)?.quantity ?? 0;
+  function getQuantity(clientMenuItemId: string): number {
+    return (
+      cart.find((item) => item.clientMenuItemId === clientMenuItemId)
+        ?.quantity ?? 0
+    );
   }
 
-  function addToCart(item: MenuItem) {
-    if (selectedBranch === ALL_BRANCHES) {
+  function addToCart(item: OrderingMenuItem) {
+    if (!selectedBranch || selectedBranch === ALL_BRANCHES) {
       setNotice("Select an individual branch before creating an order.");
       return;
     }
 
-    if (!isActive(item) || item.price === null) {
-      setNotice("This item is unavailable in this branch.");
+    if (
+      item.active !== "Y" ||
+      item.price === null ||
+      !item.isAvailable ||
+      !item.inventoryAvailable ||
+      !item.operationalMenuItemId
+    ) {
+      setNotice("This item is unavailable for ordering in this branch.");
       return;
     }
 
-    if (getQuantity(item.menuItemId) >= remaining(item)) {
+    if (getQuantity(item.clientMenuItemId) >= remaining(item)) {
       setNotice(`Only ${remaining(item)} of ${item.name} can be ordered.`);
       return;
     }
 
     setCart((previous) => {
       const existing = previous.find(
-        (line) => line.menuItemId === item.menuItemId
+        (line) => line.clientMenuItemId === item.clientMenuItemId
       );
 
       if (existing) {
         return previous.map((line) =>
-          line.menuItemId === item.menuItemId
+          line.clientMenuItemId === item.clientMenuItemId
             ? { ...line, quantity: line.quantity + 1 }
             : line
         );
       }
 
-      return [...previous, { menuItemId: item.menuItemId, quantity: 1 }];
+      return [
+        ...previous,
+        { clientMenuItemId: item.clientMenuItemId, quantity: 1 },
+      ];
     });
   }
 
-  function changeQuantity(menuItemId: string, change: number) {
-    const item = currentMenu.find((m) => m.menuItemId === menuItemId);
+  function changeQuantity(clientMenuItemId: string, change: number) {
+    const item = currentMenu.find(
+      (menuItem) => menuItem.clientMenuItemId === clientMenuItemId
+    );
 
-    if (change > 0 && item && getQuantity(menuItemId) >= remaining(item)) {
-      setNotice(`Only ${remaining(item)} of ${item.name} can be ordered.`);
-      return;
+    if (change > 0) {
+      if (
+        !item ||
+        item.active !== "Y" ||
+        !item.isAvailable ||
+        !item.inventoryAvailable ||
+        !item.operationalMenuItemId
+      ) {
+        setNotice("This item is unavailable for ordering in this branch.");
+        return;
+      }
+
+      if (getQuantity(clientMenuItemId) >= remaining(item)) {
+        setNotice(`Only ${remaining(item)} of ${item.name} can be ordered.`);
+        return;
+      }
     }
 
     setCart((previous) =>
       previous
         .map((line) =>
-          line.menuItemId === menuItemId
+          line.clientMenuItemId === clientMenuItemId
             ? { ...line, quantity: line.quantity + change }
             : line
         )
         .filter((line) => line.quantity > 0)
     );
   }
-
   /* -------------------------------------------------------
      BRANCH SWITCHING
   ------------------------------------------------------- */
@@ -445,7 +572,6 @@ export default function App({ session }: AppProps) {
     setCustomerNameError("");
     setPhoneError("");
     setSearch("");
-    setMenuSearch("");
     setCategory("All");
     setShowCheckout(false);
 
@@ -454,54 +580,6 @@ export default function App({ session }: AppProps) {
         ? "Showing combined information for all branches."
         : `Switched to ${getBranchName(branchId)} branch.`
     );
-  }
-
-  /* -------------------------------------------------------
-     BRANCH PRICE AND AVAILABILITY MANAGEMENT
-  ------------------------------------------------------- */
-
-  async function updateBranchPrice(item: MenuItem, rawValue: string) {
-    const newPrice = Number(rawValue);
-
-    if (rawValue.trim() === "" || !Number.isFinite(newPrice) || newPrice <= 0) {
-      setNotice("Enter a price greater than zero.");
-      return;
-    }
-
-    if (newPrice === item.price) return;
-
-    try {
-      await updateMenuPrice(token, item.menuItemId, newPrice);
-      setNotice(`${item.name} price updated for all outlets.`);
-    } catch (error) {
-      setNotice(errorText(error));
-    }
-
-    await data.refreshAll();
-  }
-
-  async function toggleMenuItem(item: MenuItem) {
-    if (selectedBranch === ALL_BRANCHES) {
-      setNotice("Select a branch to change item availability.");
-      return;
-    }
-
-    setBusyId(item.inventoryId);
-    try {
-      const saved = await updateInventory(token, selectedBranch, item.inventoryId, {
-        isAvailable: !isActive(item),
-      });
-      setNotice(
-        !isActive(item) && !saved.isAvailable
-          ? `${item.name} stays unavailable: no stock left or daily limit reached.`
-          : "Branch menu availability updated."
-      );
-      await data.refreshOutlet(selectedBranch);
-    } catch (error) {
-      setNotice(errorText(error));
-    } finally {
-      setBusyId("");
-    }
   }
 
   /* -------------------------------------------------------
@@ -571,7 +649,6 @@ export default function App({ session }: AppProps) {
   }
 
   async function createOrder() {
-    // A ref blocks a second click before React re-renders.
     if (submittingRef.current) return;
 
     if (!validateCustomerDetails()) {
@@ -584,6 +661,11 @@ export default function App({ session }: AppProps) {
       return;
     }
 
+    if (!selectedOutlet) {
+      setNotice("Selected branch is not connected to the backend.");
+      return;
+    }
+
     if (cart.length === 0) {
       setNotice("Please add at least one item.");
       return;
@@ -591,9 +673,14 @@ export default function App({ session }: AppProps) {
 
     submittingRef.current = true;
     setSubmitting(true);
+
     const outletId = selectedBranch;
 
-    const items = cart.map(({ menuItemId, quantity }) => ({ menuItemId, quantity }));
+    const items = cart.map(({ clientMenuItemId, quantity }) => ({
+      clientMenuItemId,
+      quantity,
+    }));
+
     const details = {
       customerName: customer.trim(),
       customerPhone: phone.replace(/\D/g, ""),
@@ -601,7 +688,9 @@ export default function App({ session }: AppProps) {
       source: orderSource,
       orderType: channel,
     };
+
     const signature = JSON.stringify([outletId, items, details]);
+
     if (requestRef.current.signature !== signature) {
       requestRef.current = {
         signature,
@@ -614,6 +703,7 @@ export default function App({ session }: AppProps) {
         clientRequestId: requestRef.current.id,
         ...details,
       });
+
       requestRef.current = { signature: "", id: "" };
       data.applyOrder(created);
 
@@ -626,26 +716,29 @@ export default function App({ session }: AppProps) {
       setNotice(`Order ${created.id} created successfully.`);
 
       await data.refreshOutlet(outletId);
+
       setPrintOrderId(created.id);
       setPrintType("token");
       setTimeout(() => window.print(), 500);
     } catch (error) {
       setShowCheckout(false);
-      // No response or a 5xx: the order may or may not exist.
+
       const unknown =
-        error instanceof ApiError && (error.status === 0 || error.status >= 500);
+        error instanceof ApiError &&
+        (error.status === 0 || error.status >= 500);
+
       setNotice(
         unknown
           ? "Could not confirm the order. Check the Orders page, or submit again: it will not be duplicated."
           : errorText(error)
       );
+
       void data.refreshOutlet(outletId);
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
     }
   }
-
   /* -------------------------------------------------------
      ORDER STATUS
   ------------------------------------------------------- */
@@ -699,20 +792,29 @@ export default function App({ session }: AppProps) {
         { name: "Kitchen Display", icon: "♨" },
       ],
     },
-    {
-      heading: "FESTIVAL MANAGEMENT",
-      items: [{ name: "Pongal Bookings", icon: "🌾" }],
-    },
+    ...(canAccessPongal
+      ? [
+          {
+            heading: "FESTIVAL MANAGEMENT",
+            items: [{ name: "Pongal Bookings" as Page, icon: "🌾" }],
+          },
+        ]
+      : []),
     {
       heading: "MANAGEMENT",
       items: [
-        { name: "Menu Management", icon: "☷" },
+        { name: "Menu Management", icon: "⚒" },
         { name: "Reports", icon: "▥" },
       ],
     },
   ];
-
   function navigate(nextPage: Page) {
+    if (nextPage === "Pongal Bookings" && !canAccessPongal) {
+      setPage("Dashboard");
+      setNotice("You do not have permission to access Pongal Bookings.");
+      return;
+    }
+
     setPage(nextPage);
     setNotice("");
   }
@@ -801,25 +903,25 @@ export default function App({ session }: AppProps) {
             label="Today's Orders"
             value={String(todayOrders.length)}
             note="Orders received today"
-            icon="▤"
+icon="▤"
           />
           <StatCard
             label="Today's Sales"
             value={money(todaySales)}
             note="Total sales today"
-            icon="₹"
+icon="₹"
           />
           <StatCard
             label="Pending Orders"
             value={String(pendingOrders.length)}
             note="Orders in progress"
-            icon="◷"
+icon="◷"
           />
           <StatCard
             label="Active Menu Items"
             value={String(activeMenuCount)}
             note="Available menu items"
-            icon="☷"
+icon="◉"
           />
         </div>
 
@@ -901,52 +1003,54 @@ export default function App({ session }: AppProps) {
               className="quick-action"
               onClick={() => navigate("New Order")}
             >
-              <span className="quick-icon red">＋</span>
+<span className="quick-icon red">＋</span>
               <span>
                 <strong>New Order</strong>
                 <small>Create a customer order</small>
               </span>
-              <b>›</b>
+<b>›</b>
             </button>
 
             <button
               className="quick-action"
               onClick={() => navigate("Kitchen Display")}
             >
-              <span className="quick-icon orange">♨</span>
+<span className="quick-icon orange">♨</span>
               <span>
                 <strong>Kitchen Display</strong>
                 <small>Track kitchen preparation</small>
               </span>
-              <b>›</b>
+<b>›</b>
             </button>
 
             <button
               className="quick-action"
               onClick={() => navigate("Menu Management")}
             >
-              <span className="quick-icon blue">☷</span>
+<span className="quick-icon blue">⚙</span>
               <span>
                 <strong>Manage Menu</strong>
                 <small>Update prices and availability</small>
               </span>
-              <b>›</b>
+<b>›</b>
             </button>
 
-            <button
-              className="quick-action"
-              onClick={() => navigate("Pongal Bookings")}
-            >
-              <span className="quick-icon orange">🌾</span>
-              <span>
-                <strong>Pongal Special</strong>
-                <small>Manage festival bookings</small>
-              </span>
-              <b>›</b>
-            </button>
+            {canAccessPongal && (
+              <button
+                className="quick-action"
+                onClick={() => navigate("Pongal Bookings")}
+              >
+<span className="quick-icon orange">🌾</span>
+                <span>
+                  <strong>Pongal Special</strong>
+                  <small>Manage festival bookings</small>
+                </span>
+<b>›</b>
+              </button>
+            )}
 
             <div className="info-banner">
-              <span>ⓘ</span>
+<span>ℹ</span>
               <div>
                 <strong>Centralized Branch Management</strong>
                 <p>
@@ -1047,12 +1151,12 @@ export default function App({ session }: AppProps) {
               <div className="menu-grid">
                 {filteredMenu.map((item) => {
                   const available =
-                    canCreateOrders && isActive(item) && item.price !== null;
+                    canCreateOrders && isActive(item) && item.price !== null && item.isAvailable && item.inventoryAvailable && item.operationalMenuItemId !== null;
 
                   return (
                     <article
                       className="menu-card"
-                      key={item.menuItemId}
+                      key={item.clientMenuItemId}
                     >
                       <div className="menu-image-wrap">
                         <img
@@ -1094,8 +1198,8 @@ export default function App({ session }: AppProps) {
                             onClick={() => addToCart(item)}
                           >
                             {available
-                              ? getQuantity(item.menuItemId) > 0
-                                ? `Added (${getQuantity(item.menuItemId)})`
+                              ? getQuantity(item.clientMenuItemId) > 0
+                                ? `Added (${getQuantity(item.clientMenuItemId)})`
                                 : "+ Add"
                               : remaining(item) === 0
                                 ? "Sold out"
@@ -1198,20 +1302,20 @@ export default function App({ session }: AppProps) {
                 </div>
               ) : (
                 cart.map((item) => (
-                  <div className="cart-line" key={item.menuItemId}>
+                  <div className="cart-line" key={item.clientMenuItemId}>
                     <div className="cart-line-info">
                       <strong>{item.name}</strong>
                       <span>
-                        {money(item.price)} × {item.quantity}
+                        {money(item.price)} ×
                       </span>
                     </div>
 
                     <div className="quantity-control">
-                      <button onClick={() => changeQuantity(item.menuItemId, -1)}>
-                        −
+                      <button onClick={() => changeQuantity(item.clientMenuItemId, -1)}>
+                        -
                       </button>
                       <span>{item.quantity}</span>
-                      <button onClick={() => changeQuantity(item.menuItemId, 1)}>
+                      <button onClick={() => changeQuantity(item.clientMenuItemId, 1)}>
                         +
                       </button>
                     </div>
@@ -1491,14 +1595,15 @@ export default function App({ session }: AppProps) {
 
                 <div className="ticket-customer">{order.customer}</div>
                 <div className="ticket-time">
-                  {order.source} · {order.channel} · {order.branchName} · {dateLabel(order.createdAt)}
+                  {order.source || "Counter"} · {order.channel} ·{" "}{order.branchName} · {dateLabel(order.createdAt)}
                 </div>
 
                 <div className="ticket-items">
                   {order.items.map((item, index) => (
                     <div key={`${item.menuItemId}-${index}`}>
                       <strong>{item.quantity} ×</strong>
-                      <span>{item.name}</span>
+
+                  <span>{item.name}</span>
                     </div>
                   ))}
                 </div>
@@ -1546,7 +1651,7 @@ export default function App({ session }: AppProps) {
           <div>
             <div className="eyebrow">MANAGEMENT</div>
             <h1>Menu Management</h1>
-            <p>Manage menu prices and availability by branch.</p>
+            <p>Manage menu imports, prices and availability by branch.</p>
           </div>
 
           <span className="order-page-tag">
@@ -1556,137 +1661,50 @@ export default function App({ session }: AppProps) {
           </span>
         </div>
 
-        <div className="info-banner">
-          <span>ⓘ</span>
-          <div>
-            <strong>Branch-specific menu settings</strong>
-            <p>
-              Availability is set per branch. Price is one value shared by
-              all branches. Select an individual branch to edit.
-            </p>
-          </div>
-        </div>
-
-        {canEditMenu && selectedBranch && selectedBranch !== ALL_BRANCHES && (
-          <MenuImport
-            key={selectedBranch}
-            token={token}
-            outletId={selectedBranch}
-            onDone={() => void data.refreshOutlet(selectedBranch)}
-          />
-        )}
-
-        <section className="panel">
-          <div className="menu-management-toolbar">
-            <div className="search-box">
-              <span>⌕</span>
-              <input
-                placeholder="Search item name, code or category..."
-                value={menuSearch}
-                onChange={(event) => setMenuSearch(event.target.value)}
-              />
+        {selectedBranch === ALL_BRANCHES || !selectedBranch ? (
+          <section className="panel">
+            <EmptyState
+              title="Select an individual branch"
+              message="Choose a branch from the sidebar to import and manage its menu."
+            />
+          </section>
+        ) : (
+          <>
+            <div className="info-banner">
+              <span>ℹ</span>
+              <div>
+                <strong>Branch-specific menu management</strong>
+                <p>
+                  Import menu data and manage client menu prices and
+                  availability for the selected branch.
+                </p>
+              </div>
             </div>
 
-            <span className="result-count">
-              {filteredManagementMenu.length} items
-            </span>
-          </div>
+            {canEditMenu && (
+              <MenuImport
+                key={selectedBranch}
+                token={token}
+                outletId={selectedBranch}
+                onDone={() => void data.refreshOutlet(selectedBranch)}
+              />
+            )}
 
-          <div className="table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>ITEM CODE</th>
-                  <th>ITEM NAME</th>
-                  <th>CATEGORY</th>
-                  <th>PRICE (₹)</th>
-                  <th>GST</th>
-                  <th>AVAILABILITY</th>
-                  <th>UPDATE</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {filteredManagementMenu.map((item) => (
-                  <tr key={item.menuItemId}>
-                    <td>{item.code}</td>
-                    <td className="strong-cell">{item.name}</td>
-                    <td>{item.category}</td>
-
-                    <td>
-                      {selectedBranch === ALL_BRANCHES ? (
-                        <span>Select branch</span>
-                      ) : (
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          key={`${item.menuItemId}-${item.price}`}
-                          defaultValue={item.price ?? ""}
-                          disabled={!canEditMenu}
-                          aria-label={`Price for ${item.name}`}
-                          onBlur={(event) =>
-                            updateBranchPrice(item, event.target.value)
-                          }
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter") event.currentTarget.blur();
-                          }}
-                          style={{
-                            width: "95px",
-                            padding: "7px",
-                            border: "1px solid #e4e8ed",
-                            borderRadius: "5px",
-                          }}
-                        />
-                      )}
-                    </td>
-
-                    <td>{item.gst}%</td>
-
-                    <td>
-                      {selectedBranch === ALL_BRANCHES ? (
-                        <span>Branch-specific</span>
-                      ) : (
-                        <StatusPill
-                          status={isActive(item) ? "Active" : "Inactive"}
-                        />
-                      )}
-                    </td>
-
-                    <td>
-                      <button
-                        className={`availability-button ${
-                          isActive(item) ? "turn-off" : "turn-on"
-                        }`}
-                        disabled={
-                          selectedBranch === ALL_BRANCHES ||
-                          !canEditMenu ||
-                          busyId !== ""
-                        }
-                        onClick={() => toggleMenuItem(item)}
-                      >
-                        {isActive(item) ? "Disable" : "Enable"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {staff.role !== "KITCHEN" && selectedBranch && selectedBranch !== ALL_BRANCHES && (
-          <ClientMenu
-            key={selectedBranch}
-            token={token}
-            outletId={selectedBranch}
-            canEdit={canEditMenu}
-          />
+            {staff.role !== "KITCHEN" && (
+              <ClientMenu
+                key={selectedBranch}
+                token={token}
+                outletId={selectedBranch}
+                canEdit={canEditMenu}
+                inventory={data.byOutlet[selectedBranch]?.inventory ?? []}
+                onInventoryChanged={() => void data.refreshOutlet(selectedBranch)}
+              />
+            )}
+          </>
         )}
       </>
     );
   }
-
   /* -------------------------------------------------------
      REPORTS
   ------------------------------------------------------- */
@@ -1770,7 +1788,7 @@ export default function App({ session }: AppProps) {
             label="Items Sold"
             value={String(totalItemsSold)}
             note="Total item quantities"
-            icon="☷"
+            icon="◉"
           />
         </div>
 
@@ -2066,7 +2084,8 @@ export default function App({ session }: AppProps) {
                     className="receipt-table-row"
                     key={`${item.menuItemId}-${index}`}
                   >
-                    <span>{item.name}</span>
+
+                  <span>{item.name}</span>
                     <span>{item.quantity}</span>
                     <span>{money(item.price * item.quantity)}</span>
                   </div>
@@ -2376,7 +2395,7 @@ export default function App({ session }: AppProps) {
               <strong>{staff.name}</strong>
               <span>{staff.role}</span>
             </div>
-            <span className="profile-menu">•••</span>
+            <span className="profile-menu">...</span>
           </div>
         </div>
       </aside>
@@ -2403,7 +2422,7 @@ export default function App({ session }: AppProps) {
         <div className="page-content">
           {data.error && (
             <div className="info-banner" role="alert">
-              <span>ⓘ</span>
+              <span>ℹ</span>
               <div>
                 <strong>{data.error}</strong>
                 <p>
@@ -2422,7 +2441,9 @@ export default function App({ session }: AppProps) {
           {page === "Kitchen Display" && KitchenPage()}
           {page === "Menu Management" && MenuManagementPage()}
           {page === "Reports" && ReportsPage()}
-          {page === "Pongal Bookings" && <Pongal />}
+          {page === "Pongal Bookings" && (
+  <Pongal token={token} role={staff.role} />
+)}
         </div>
       </main>
 
@@ -2447,9 +2468,9 @@ export default function App({ session }: AppProps) {
 
             <div className="checkout-lines">
               {cart.map((item) => (
-                <div key={item.menuItemId}>
+                <div key={item.clientMenuItemId}>
                   <span>
-                    {item.name} × {item.quantity}
+                    {item.name} ×
                   </span>
                   <strong>{money(item.price * item.quantity)}</strong>
                 </div>
@@ -2504,7 +2525,7 @@ export default function App({ session }: AppProps) {
               disabled={submitting}
               onClick={createOrder}
             >
-              {submitting ? "Placing order…" : `Confirm Order · ${money(grandTotal)}`}
+              {submitting ? "Placing order..." : `Confirm Order - ${money(grandTotal)}`}
             </button>
           </div>
         </div>
@@ -2523,7 +2544,7 @@ export default function App({ session }: AppProps) {
               fontSize: "17px",
             }}
           >
-            ×
+
           </button>
         </div>
       )}

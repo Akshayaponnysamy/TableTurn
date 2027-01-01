@@ -1,4 +1,4 @@
-import { Request, Response } from "express";
+﻿import { Request, Response } from "express";
 import { OrderStatus } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
 import {
@@ -9,7 +9,7 @@ import {
   StockUnavailableError,
   getBusinessDate
 } from "../services/inventory.service";
-import { emitToOutlet, emitToRooms } from "../lib/socket";
+import { emitToOutlet, emitToRooms, emitToStation } from "../lib/socket";
 import { updateOrderStatus, cancelOrderSafely } from "../services/order-lifecycle.service";
 
 const orderInclude = {
@@ -22,7 +22,7 @@ const orderInclude = {
 };
 
 function canAccessOutlet(user: any, outletId: string) {
-  return !user.outletId || user.outletId === outletId;
+  return user.role === "OWNER" || user.role === "ADMIN" || !user.outletId || user.outletId === outletId;
 }
 
 /** Keeps only known, short text fields from the request body. */
@@ -54,6 +54,22 @@ async function emitOrderUpdate(order: any, event: string) {
     .filter((id: any): id is string => Boolean(id));
 
   emitToRooms(order.outletId, stationIds, event, order);
+}
+
+function emitNewTickets(order: any) {
+  const stationIds = new Set<string>(
+    (order.items ?? [])
+      .map((item: any) => item.stationId)
+      .filter((id: any): id is string => Boolean(id))
+  );
+
+  for (const stationId of stationIds) {
+    emitToStation(stationId, "new-ticket", {
+      outletId: order.outletId,
+      stationId,
+      orderId: order.id
+    });
+  }
 }
 
 export async function createOrderController(
@@ -97,7 +113,8 @@ export async function createOrderController(
       {
         id: req.user!.id,
         companyId: req.user!.companyId,
-        outletId: req.user!.outletId
+        outletId: req.user!.outletId,
+        role: req.user!.role
       }
     );
 
@@ -124,6 +141,7 @@ export async function createOrderController(
       items: inventory
     });
     await emitOrderUpdate(order, "order:created");
+    emitNewTickets(order);
 
     return res.status(201).json({
       success: true,
@@ -369,7 +387,8 @@ export async function updateOrderStatusController(
       orderId,
       req.user!.companyId,
       req.user!.outletId,
-      status as OrderStatus
+      status as OrderStatus,
+      req.user!.role
     );
 
     if (result.kind === "NOT_FOUND") {
@@ -420,7 +439,8 @@ export async function cancelOrderController(
     const result = await cancelOrderSafely(
       orderId,
       req.user!.companyId,
-      req.user!.outletId
+      req.user!.outletId,
+      req.user!.role
     );
 
     if (result.kind === "NOT_FOUND") {
@@ -473,4 +493,3 @@ export async function cancelOrderController(
     });
   }
 }
-

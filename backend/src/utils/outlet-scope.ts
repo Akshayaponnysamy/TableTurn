@@ -1,7 +1,12 @@
 import { Request } from "express";
 
-/** True when a non-owner who belongs to one outlet targets a different one. */
+/** OWNER and ADMIN can access any active outlet within their company. */
+export function canAccessAnyOutlet(role: string): boolean {
+  return role === "OWNER" || role === "ADMIN";
+}
+
+/** Checks whether a staff member is restricted to their assigned outlet. */
 export function outsideOwnOutlet(req: Request, outletId: unknown): boolean {
   const user = req.user!;
-  return user.role !== "OWNER" && Boolean(user.outletId) && user.outletId !== outletId;
+  return !canAccessAnyOutlet(user.role) && Boolean(user.outletId) && user.outletId !== outletId;
 }

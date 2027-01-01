@@ -10,6 +10,8 @@ import orderRoutes from "./routes/order.routes";
 import menuRoutes from "./routes/menu.routes";
 import inventoryRoutes from "./routes/inventory.routes";
 import clientMenuRoutes from "./routes/client-menu.routes";
+import pongalPublicRoutes from "./routes/pongal-public.routes";
+import pongalAdminRoutes from "./routes/pongal-admin.routes";
 
 const app = express();
 
@@ -37,12 +39,11 @@ app.use("/api/v1/orders", orderRoutes);
 app.use("/api/v1/menu", menuRoutes);
 app.use("/api/v1/inventory", inventoryRoutes);
 app.use("/api/v1/client-menu", clientMenuRoutes);
+app.use("/api/v1/public/pongal", pongalPublicRoutes);
+app.use("/api/v1/pongal/admin", pongalAdminRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ success: false, message: "Route not found" });
 });
 
 export default app;
-
-
-

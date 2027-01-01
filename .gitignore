@@ -19,3 +19,24 @@ npm-debug.log*
 # Operating system
 .DS_Store
 Thumbs.db
+
+# Local backups and test artifacts
+*.dump
+*.bak
+backend-before-integration.zip
+backend/.tmp*
+backend/check-login-*.ts
+backend/check-*.ts
+backend/inspect-*.ts
+backend/scripts/inspect-*.ts
+backend/verify-pongal-booking.ts
+frontend/backups/
+
+# Additional local development artifacts
+backend/.*.tmp*
+backend/*.tmp*
+backend/.client-menu-import.json
+backend/*.before-*
+backend/**/*.before-*
+backend/**/*.backup*
+backend/patch-socket-fixtures.ps1

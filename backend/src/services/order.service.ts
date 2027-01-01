@@ -1,4 +1,3 @@
-
 import { Prisma } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
 import {
@@ -7,7 +6,7 @@ import {
 } from "./inventory.service";
 
 interface OrderItemInput {
-  menuItemId: string;
+  clientMenuItemId: string;
   quantity: number;
 }
 
@@ -30,6 +29,8 @@ interface OrderUser {
   id: string;
   companyId: string;
   outletId: string | null;
+  role?: string;
+
 }
 
 export class OrderValidationError extends Error {
@@ -76,7 +77,7 @@ async function createOrderInTransaction(
     );
   }
 
-  if (user.outletId && user.outletId !== input.outletId) {
+  if (user.outletId && user.outletId !== input.outletId && user.role !== "OWNER" && user.role !== "ADMIN") {
     throw new OrderValidationError(
       "You cannot access this outlet"
     );
@@ -86,24 +87,25 @@ async function createOrderInTransaction(
 
   for (const item of input.items) {
     if (
-      typeof item.menuItemId !== "string" ||
-      !item.menuItemId.trim() ||
+      typeof item.clientMenuItemId !== "string" ||
+      !item.clientMenuItemId.trim() ||
       !Number.isInteger(item.quantity) ||
       item.quantity <= 0
     ) {
       throw new OrderValidationError(
-        "Invalid menu item or quantity"
+        "Invalid client menu item or quantity"
       );
     }
 
     const totalQuantity =
-      (quantities.get(item.menuItemId) ?? 0) + item.quantity;
+      (quantities.get(item.clientMenuItemId) ?? 0) +
+      item.quantity;
 
     if (!Number.isSafeInteger(totalQuantity)) {
       throw new OrderValidationError("Invalid order quantity");
     }
 
-    quantities.set(item.menuItemId, totalQuantity);
+    quantities.set(item.clientMenuItemId, totalQuantity);
   }
 
   for (
@@ -136,30 +138,68 @@ async function createOrderInTransaction(
 
           let totalAmount = new Prisma.Decimal(0);
 
-          for (const [menuItemId, quantity] of quantities) {
-            const inventory = await tx.outletMenuItem.findFirst({
-              where: {
-                outletId: outlet.id,
-                menuItemId,
-                menuItem: {
+          for (const [clientMenuItemId, quantity] of quantities) {
+            const clientMenuItem =
+              await tx.clientMenuItem.findFirst({
+                where: {
+                  id: clientMenuItemId,
                   companyId: user.companyId,
-                  isActive: true
+                  isActive: true,
+                  operationalMenuItemId: {
+                    not: null
+                  }
+                },
+                include: {
+                  outletPrices: {
+                    where: {
+                      outletId: outlet.id,
+                      companyId: user.companyId
+                    }
+                  }
                 }
-              },
-              include: {
-                menuItem: true,
-                station: true
-              }
-            });
+              });
 
-            if (!inventory) {
-              throw new StockUnavailableError(
-                "Menu item is not available at this outlet"
+            if (!clientMenuItem?.operationalMenuItemId) {
+              throw new OrderValidationError(
+                "Menu item is inactive or not mapped to an operational item"
               );
             }
 
-            // Do not trust stale isAvailable here.
-            // Atomic inventory UPDATE is the source of truth.
+            const branchPrice =
+              clientMenuItem.outletPrices[0];
+
+            if (
+              !branchPrice ||
+              branchPrice.price === null ||
+              !branchPrice.isAvailable
+            ) {
+              throw new OrderValidationError(
+                "Menu item is not priced or available at this outlet"
+              );
+            }
+
+            const inventory =
+              await tx.outletMenuItem.findFirst({
+                where: {
+                  outletId: outlet.id,
+                  menuItemId:
+                    clientMenuItem.operationalMenuItemId,
+                  menuItem: {
+                    companyId: user.companyId,
+                    isActive: true
+                  }
+                },
+                include: {
+                  menuItem: true,
+                  station: true
+                }
+              });
+
+            if (!inventory) {
+              throw new StockUnavailableError(
+                "Inventory has not been configured for this item at this outlet"
+              );
+            }
 
             if (
               inventory.station &&
@@ -180,7 +220,7 @@ async function createOrderInTransaction(
             );
 
             const unitPrice = new Prisma.Decimal(
-              inventory.menuItem.price.toString()
+              branchPrice.price.toString()
             );
 
             totalAmount = totalAmount.add(
@@ -188,7 +228,8 @@ async function createOrderInTransaction(
             );
 
             orderItems.push({
-              menuItemId,
+              menuItemId:
+                clientMenuItem.operationalMenuItemId,
               outletMenuItemId: inventory.id,
               stationId: inventory.assignedStationId,
               quantity,

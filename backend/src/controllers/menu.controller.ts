@@ -205,4 +205,3 @@ export async function deactivateMenuItem(req: Request, res: Response) {
     });
   }
 }
-

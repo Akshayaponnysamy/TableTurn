@@ -216,4 +216,3 @@ export async function deactivateStation(req: Request, res: Response) {
     });
   }
 }
-
