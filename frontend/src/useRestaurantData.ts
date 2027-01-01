@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import {
   API_BASE_URL,
@@ -97,7 +97,7 @@ export function useRestaurantData(
         setOutlets(
           list.filter(
             (outlet) =>
-              outlet.isActive && ((staff.role === "OWNER" || staff.role === "ADMIN") || !staff.outletId || outlet.id === staff.outletId)
+              outlet.isActive && (!staff.outletId || outlet.id === staff.outletId)
           )
         );
       })
@@ -116,7 +116,7 @@ export function useRestaurantData(
     return () => {
       active = false;
     };
-  }, [token, staff.outletId, staff.role, report, attempt]);
+  }, [token, staff.outletId, report, attempt]);
 
   const refreshOutlet = useCallback(
     async (outletId: string) => {
@@ -246,7 +246,6 @@ export function useRestaurantData(
 
     const events = [
       "order:created",
-      "new-ticket",
       "order:status_updated",
       "order:cancelled",
       "inventory:updated",

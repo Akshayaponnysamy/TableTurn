@@ -1,4 +1,4 @@
-
+﻿
 export type MenuItem = {
   code: string;
   name: string;
@@ -289,7 +289,7 @@ const foodImageMap: Record<string, string> = {
 
 const fallbackImage = "/food-images/default-food.jpg";
 
-export function getFoodImage(itemName: string): string {
+function getFoodImage(itemName: string): string {
   return `/food-images/${foodImageMap[itemName] ?? "default-food.jpg"}`;
 }
 

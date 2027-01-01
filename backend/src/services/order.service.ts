@@ -1,3 +1,4 @@
+
 import { Prisma } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
 import {
@@ -6,7 +7,7 @@ import {
 } from "./inventory.service";
 
 interface OrderItemInput {
-  clientMenuItemId: string;
+  menuItemId: string;
   quantity: number;
 }
 
@@ -29,8 +30,6 @@ interface OrderUser {
   id: string;
   companyId: string;
   outletId: string | null;
-  role?: string;
-
 }
 
 export class OrderValidationError extends Error {
@@ -41,6 +40,21 @@ export class OrderValidationError extends Error {
 }
 
 const MAX_TRANSACTION_ATTEMPTS = 8;
+
+/**
+ * True when the database aborted the transaction because another one touched the
+ * same rows. Prisma reports this as P2034, but for raw SQL (the stock update) as
+ * P2010 with the PostgreSQL code: serialization failure or deadlock.
+ */
+function isTransactionConflict(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  if (error.code === "P2034") return true;
+
+  return (
+    error.code === "P2010" &&
+    ["40001", "40P01"].includes(String(error.meta?.code))
+  );
+}
 
 /**
  * Orders of one outlet compete for the same stock rows, so this instance runs
@@ -77,7 +91,7 @@ async function createOrderInTransaction(
     );
   }
 
-  if (user.outletId && user.outletId !== input.outletId && user.role !== "OWNER" && user.role !== "ADMIN") {
+  if (user.outletId && user.outletId !== input.outletId) {
     throw new OrderValidationError(
       "You cannot access this outlet"
     );
@@ -87,26 +101,31 @@ async function createOrderInTransaction(
 
   for (const item of input.items) {
     if (
-      typeof item.clientMenuItemId !== "string" ||
-      !item.clientMenuItemId.trim() ||
+      typeof item.menuItemId !== "string" ||
+      !item.menuItemId.trim() ||
       !Number.isInteger(item.quantity) ||
       item.quantity <= 0
     ) {
       throw new OrderValidationError(
-        "Invalid client menu item or quantity"
+        "Invalid menu item or quantity"
       );
     }
 
     const totalQuantity =
-      (quantities.get(item.clientMenuItemId) ?? 0) +
-      item.quantity;
+      (quantities.get(item.menuItemId) ?? 0) + item.quantity;
 
     if (!Number.isSafeInteger(totalQuantity)) {
       throw new OrderValidationError("Invalid order quantity");
     }
 
-    quantities.set(item.clientMenuItemId, totalQuantity);
+    quantities.set(item.menuItemId, totalQuantity);
   }
+
+  // Lock stock rows in the same order for every basket, so that two orders with
+  // the same items cannot deadlock.
+  const sorted = [...quantities].sort(([a], [b]) => a.localeCompare(b));
+  quantities.clear();
+  for (const [key, value] of sorted) quantities.set(key, value);
 
   for (
     let attempt = 1;
@@ -138,68 +157,30 @@ async function createOrderInTransaction(
 
           let totalAmount = new Prisma.Decimal(0);
 
-          for (const [clientMenuItemId, quantity] of quantities) {
-            const clientMenuItem =
-              await tx.clientMenuItem.findFirst({
-                where: {
-                  id: clientMenuItemId,
+          for (const [menuItemId, quantity] of quantities) {
+            const inventory = await tx.outletMenuItem.findFirst({
+              where: {
+                outletId: outlet.id,
+                menuItemId,
+                menuItem: {
                   companyId: user.companyId,
-                  isActive: true,
-                  operationalMenuItemId: {
-                    not: null
-                  }
-                },
-                include: {
-                  outletPrices: {
-                    where: {
-                      outletId: outlet.id,
-                      companyId: user.companyId
-                    }
-                  }
+                  isActive: true
                 }
-              });
-
-            if (!clientMenuItem?.operationalMenuItemId) {
-              throw new OrderValidationError(
-                "Menu item is inactive or not mapped to an operational item"
-              );
-            }
-
-            const branchPrice =
-              clientMenuItem.outletPrices[0];
-
-            if (
-              !branchPrice ||
-              branchPrice.price === null ||
-              !branchPrice.isAvailable
-            ) {
-              throw new OrderValidationError(
-                "Menu item is not priced or available at this outlet"
-              );
-            }
-
-            const inventory =
-              await tx.outletMenuItem.findFirst({
-                where: {
-                  outletId: outlet.id,
-                  menuItemId:
-                    clientMenuItem.operationalMenuItemId,
-                  menuItem: {
-                    companyId: user.companyId,
-                    isActive: true
-                  }
-                },
-                include: {
-                  menuItem: true,
-                  station: true
-                }
-              });
+              },
+              include: {
+                menuItem: true,
+                station: true
+              }
+            });
 
             if (!inventory) {
               throw new StockUnavailableError(
-                "Inventory has not been configured for this item at this outlet"
+                "Menu item is not available at this outlet"
               );
             }
+
+            // Do not trust stale isAvailable here.
+            // Atomic inventory UPDATE is the source of truth.
 
             if (
               inventory.station &&
@@ -220,7 +201,7 @@ async function createOrderInTransaction(
             );
 
             const unitPrice = new Prisma.Decimal(
-              branchPrice.price.toString()
+              inventory.menuItem.price.toString()
             );
 
             totalAmount = totalAmount.add(
@@ -228,8 +209,7 @@ async function createOrderInTransaction(
             );
 
             orderItems.push({
-              menuItemId:
-                clientMenuItem.operationalMenuItemId,
+              menuItemId,
               outletMenuItemId: inventory.id,
               stationId: inventory.assignedStationId,
               quantity,
@@ -265,12 +245,8 @@ async function createOrderInTransaction(
         }
       );
     } catch (error) {
-      const isSerializationConflict =
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2034";
-
       if (
-        isSerializationConflict &&
+        isTransactionConflict(error) &&
         attempt < MAX_TRANSACTION_ATTEMPTS
       ) {
         // Short random back-off so competing tills do not collide again.

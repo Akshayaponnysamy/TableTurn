@@ -1,4 +1,4 @@
-import "dotenv/config";
+﻿import "dotenv/config";
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import request from "supertest";
@@ -13,7 +13,6 @@ let outletId = "";
 let staffId = "";
 let stationId = "";
 let menuItemId = "";
-let clientMenuItemId = "";
 let inventoryId = "";
 let token = "";
 
@@ -80,28 +79,6 @@ before(async () => {
   });
 
   menuItemId = menu.id;
-    const clientMenu = await prisma.clientMenuItem.create({
-    data: {
-      companyId,
-      sourceRow: 1,
-      clientItemCode: "TEST-001",
-      name: "Order API Test Item",
-      isActive: true,
-      operationalMenuItemId: menuItemId
-    }
-  });
-
-  clientMenuItemId = clientMenu.id;
-
-  await prisma.clientOutletMenuPrice.create({
-    data: {
-      outletId,
-      clientMenuItemId,
-      companyId,
-      price: "50.00",
-      isAvailable: true
-    }
-  });
 
   const inventory = await prisma.outletMenuItem.create({
     data: {
@@ -130,22 +107,15 @@ before(async () => {
     }
   );
 });
+
 after(async () => {
   if (outletId) {
     await prisma.order.deleteMany({ where: { outletId } });
     await prisma.outletMenuItem.deleteMany({ where: { outletId } });
     await prisma.station.deleteMany({ where: { outletId } });
-
-    await prisma.clientOutletMenuPrice.deleteMany({
-      where: { outletId }
-    });
   }
 
   if (companyId) {
-    await prisma.clientMenuItem.deleteMany({
-      where: { companyId }
-    });
-
     await prisma.menuItem.deleteMany({ where: { companyId } });
     await prisma.staff.deleteMany({ where: { companyId } });
     await prisma.outlet.deleteMany({ where: { companyId } });
@@ -159,7 +129,7 @@ test("Till listing, kitchen queue, status lifecycle and safe cancellation", asyn
   // Create an order for Till and Kitchen API tests.
   const firstOrder = await createOrder({
     outletId,
-    items: [{ clientMenuItemId, quantity: 2 }]
+    items: [{ menuItemId, quantity: 2 }]
   }, user);
 
   const headers = {
@@ -201,7 +171,7 @@ test("Till listing, kitchen queue, status lifecycle and safe cancellation", asyn
   // Create another order and send two cancellation requests together.
   const secondOrder = await createOrder({
     outletId,
-    items: [{ clientMenuItemId, quantity: 2 }]
+    items: [{ menuItemId, quantity: 2 }]
   }, user);
 
   const cancellations = await Promise.all([

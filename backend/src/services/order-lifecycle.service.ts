@@ -48,9 +48,7 @@ export async function updateOrderStatus(
   orderId: string,
   companyId: string,
   outletId: string | null,
-  nextStatus: OrderStatus,
-  role?: string
-
+  nextStatus: OrderStatus
 ): Promise<Result> {
   return retrySerializable(() =>
     prisma.$transaction(async (tx) => {
@@ -63,7 +61,7 @@ export async function updateOrderStatus(
 
       if (!order) return { kind: "NOT_FOUND" };
 
-      if (outletId && order.outletId !== outletId && role !== "OWNER" && role !== "ADMIN") {
+      if (outletId && order.outletId !== outletId) {
         return { kind: "FORBIDDEN" };
       }
 
@@ -102,9 +100,7 @@ export async function updateOrderStatus(
 export async function cancelOrderSafely(
   orderId: string,
   companyId: string,
-  outletId: string | null,
-  role?: string
-
+  outletId: string | null
 ): Promise<Result> {
   return retrySerializable(() =>
     prisma.$transaction(async (tx) => {
@@ -118,7 +114,7 @@ export async function cancelOrderSafely(
 
       if (!order) return { kind: "NOT_FOUND" };
 
-      if (outletId && order.outletId !== outletId && role !== "OWNER" && role !== "ADMIN") {
+      if (outletId && order.outletId !== outletId) {
         return { kind: "FORBIDDEN" };
       }
 
@@ -150,7 +146,12 @@ export async function cancelOrderSafely(
       const today = getBusinessDate();
       const orderDate = getBusinessDate(order.createdAt);
 
-      for (const item of order.items) {
+      // Same locking order as order creation.
+      const items = [...order.items].sort((a, b) =>
+        a.menuItemId.localeCompare(b.menuItemId)
+      );
+
+      for (const item of items) {
         const inventory = await tx.outletMenuItem.findUnique({
           where: { id: item.outletMenuItemId }
         });
