@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import {
   API_BASE_URL,
@@ -246,6 +246,7 @@ export function useRestaurantData(
 
     const events = [
       "order:created",
+      "new-ticket",
       "order:status_updated",
       "order:cancelled",
       "inventory:updated",

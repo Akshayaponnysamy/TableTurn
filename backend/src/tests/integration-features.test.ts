@@ -167,9 +167,8 @@ test("Company-level staff receive live events from every outlet within 2 seconds
     });
 
     const item = await createOrderableItem(s, s.other.id, "Dosa", 60, 5);
-    const received = new Promise<any>((resolve, reject) => {
+    const received = new Promise<any>(resolve => {
       socket.once("order:created", resolve);
-      setTimeout(() => reject(new Error("no event in 2s")), 2000).unref();
     });
 
     const response = await request(app).post("/api/v1/orders").set(auth(s.owner))
@@ -179,9 +178,109 @@ test("Company-level staff receive live events from every outlet within 2 seconds
       });
 
     assert.equal(response.status, 201, JSON.stringify(response.body));
-    assert.equal((await received).outletId, s.other.id);
+
+    const timeout = new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error("no event within 2s after order creation")), 2000);
+    });
+
+    assert.equal((await Promise.race([received, timeout])).outletId, s.other.id);
   } finally {
     socket.disconnect();
+    await cleanup(s.company.id);
+  }
+});
+test("Real order creation sends new-ticket only to its assigned kitchen station within 2 seconds", async () => {
+  const s = await setup();
+  const kitchenA = connectSocket(await socketUrl, {
+    auth: { token: s.owner }, transports: ["websocket"]
+  });
+  const kitchenB = connectSocket(await socketUrl, {
+    auth: { token: s.owner }, transports: ["websocket"]
+  });
+
+  const waitForReady = (socket: any) => new Promise<void>((resolve, reject) => {
+    socket.once("socket:ready", resolve);
+    socket.once("connect_error", reject);
+  });
+
+  const joinStation = (socket: any, stationId: string) =>
+    new Promise<any>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("station join acknowledgement timed out")), 2000);
+      socket.emit("station:join", { stationId }, (ack: any) => {
+        clearTimeout(timer);
+        resolve(ack);
+      });
+    });
+
+  try {
+    await Promise.all([waitForReady(kitchenA), waitForReady(kitchenB)]);
+
+    const stationA = await prisma.station.create({
+      data: { name: "Kitchen A", outletId: s.other.id, companyId: s.company.id }
+    });
+    const stationB = await prisma.station.create({
+      data: { name: "Kitchen B", outletId: s.other.id, companyId: s.company.id }
+    });
+
+    const [joinedA, joinedB] = await Promise.all([
+      joinStation(kitchenA, stationA.id),
+      joinStation(kitchenB, stationB.id)
+    ]);
+
+    assert.equal(joinedA.success, true);
+    assert.equal(joinedA.stationId, stationA.id);
+    assert.equal(joinedB.success, true);
+    assert.equal(joinedB.stationId, stationB.id);
+
+    const item = await createOrderableItem(s, s.other.id, "Station Test Dosa", 60, 5);
+
+    const inventory = await prisma.outletMenuItem.findFirstOrThrow({
+      where: {
+        outletId: s.other.id,
+        menuItemId: item.operationalMenuItemId
+      }
+    });
+
+    await prisma.outletMenuItem.update({
+      where: { id: inventory.id },
+      data: { assignedStationId: stationA.id }
+    });
+
+    const receivedByA = new Promise<any>(resolve => {
+      kitchenA.once("new-ticket", resolve);
+    });
+
+    let receivedByB = false;
+    kitchenB.once("new-ticket", () => {
+      receivedByB = true;
+    });
+
+    const response = await request(app).post("/api/v1/orders").set(auth(s.owner))
+      .send({
+        outletId: s.other.id,
+        items: [{ clientMenuItemId: item.clientMenuItemId, quantity: 1 }]
+      });
+
+    assert.equal(response.status, 201, JSON.stringify(response.body));
+
+    const timeout = new Promise<never>((_, reject) => {
+      setTimeout(
+        () => reject(new Error("Station A did not receive new-ticket within 2 seconds after order creation")),
+        2000
+      );
+    });
+
+    const payload = await Promise.race([receivedByA, timeout]);
+
+    assert.equal(payload.outletId, s.other.id);
+    assert.equal(payload.stationId, stationA.id);
+    assert.equal(payload.orderId, response.body.data.id);
+
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.equal(receivedByB, false, "Station B must not receive Station A's ticket");
+  } finally {
+    kitchenA.disconnect();
+    kitchenB.disconnect();
     await cleanup(s.company.id);
   }
 });

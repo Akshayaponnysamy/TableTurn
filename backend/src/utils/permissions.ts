@@ -1,4 +1,4 @@
-﻿import { StaffRole } from "../generated/prisma/client";
+import { StaffRole } from "../generated/prisma/client";
 
 export const rolePermissions: Record<StaffRole, string[]> = {
   OWNER: ["*"],
@@ -9,7 +9,12 @@ export const rolePermissions: Record<StaffRole, string[]> = {
     "station:read", "station:create", "station:update",
     "menu:read", "menu:create", "menu:update",
     "inventory:update",
-    "order:create", "order:read", "order:update", "order:refund"
+    "order:create", "order:read", "order:update", "order:refund",
+    "pongal:read",
+    "pongal:configure",
+    "pongal:update",
+    "pongal:payment:update",
+    "pongal:kitchen:update"
   ],
 
   MANAGER: [
@@ -17,7 +22,12 @@ export const rolePermissions: Record<StaffRole, string[]> = {
     "station:read", "station:create", "station:update",
     "menu:read", "menu:create", "menu:update",
     "inventory:update",
-    "order:create", "order:read", "order:update"
+    "order:create", "order:read", "order:update",
+    "pongal:read",
+    "pongal:configure",
+    "pongal:update",
+    "pongal:payment:update",
+    "pongal:kitchen:update"
   ],
 
   CAPTAIN: [
@@ -26,12 +36,16 @@ export const rolePermissions: Record<StaffRole, string[]> = {
   ],
 
   KITCHEN: [
-    "station:read", "order:read", "order:update"
+    "station:read", "order:read", "order:update",
+    "pongal:read",
+    "pongal:kitchen:update"
   ],
 
   CASHIER: [
     "outlet:read", "menu:read",
-    "order:read", "order:create", "order:refund"
+    "order:read", "order:create", "order:refund",
+    "pongal:read",
+    "pongal:payment:update"
   ]
 };
 

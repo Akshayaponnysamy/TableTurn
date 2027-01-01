@@ -96,6 +96,8 @@ export function initializeSocket(httpServer: HttpServer): Server {
       return;
     }
 
+    // Keep each socket subscribed to only its currently selected station.
+    let activeStationId: string | null = null;
     // Drop the connection when the login token expires.
     if (user.expiresAt) {
       const timer = setTimeout(
@@ -177,7 +179,12 @@ export function initializeSocket(httpServer: HttpServer): Server {
           return;
         }
 
+        if (activeStationId && activeStationId !== station.id) {
+          await socket.leave(`station:${activeStationId}`);
+        }
+
         await socket.join(`station:${station.id}`);
+        activeStationId = station.id;
 
         callback?.({
           success: true,
@@ -210,7 +217,12 @@ export function initializeSocket(httpServer: HttpServer): Server {
         return;
       }
 
+      if (activeStationId && activeStationId !== station.id) {
+        await socket.leave(`station:${activeStationId}`);
+      }
+
       await socket.join(`station:${station.id}`);
+      activeStationId = station.id;
       socket.emit("station-joined", { stationId: station.id, stationName: station.name });
     });
 

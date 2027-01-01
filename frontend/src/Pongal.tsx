@@ -1,16 +1,19 @@
-
+﻿
 import { useEffect, useMemo, useState } from "react";
 import "./pongal.css";
-
-type CollectionSlot = {
-  id: string;
-  label: string;
-};
-
-type Branch = {
-  id: string;
-  name: string;
-};
+import PongalConfiguration from "./PongalConfiguration";
+import {
+  getPongalAdminOverview,
+  getPongalAdminBookings,
+  getPongalAdminKitchenReport,
+  markPongalAdvancePaid,
+  markPongalBalancePaid,
+  updatePongalKitchenStatus,
+  type PongalAdminOverview,
+  type PongalAdminBooking,
+  type PongalAdminKitchenReportRow,
+  type PongalKitchenStatus,
+} from "./services/api";
 
 type PongalBooking = {
   id: string;
@@ -21,7 +24,9 @@ type PongalBooking = {
   branchName: string;
   quantity: number;
   collectionSlot: string;
-  thaliPrice: number;
+  slotLabel: string;
+  bookingStatus: string;
+  kitchenStatus: string;
   totalAmount: number;
   advanceAmount: number;
   balanceAmount: number;
@@ -30,71 +35,7 @@ type PongalBooking = {
   createdAt: string;
 };
 
-const BRANCHES: Branch[] = [
-  { id: "tnagar", name: "T. Nagar" },
-  { id: "mylapore", name: "Mylapore" },
-  { id: "adyar", name: "Adyar" },
-  { id: "velachery", name: "Velachery" },
-  { id: "annanagar", name: "Anna Nagar" },
-  { id: "omr", name: "OMR" },
-];
-
 const ALL_BRANCHES = "all";
-
-const BOOKING_OPEN_DATE = "2027-01-02";
-const BOOKING_CLOSE_DATE = "2027-01-14";
-
-const BOOKINGS_KEY = "tableturn_pongal_bookings";
-const PRICE_KEY = "tableturn_pongal_thali_price";
-
-const COLLECTION_SLOTS: CollectionSlot[] = [
-  { id: "08:00", label: "8:00 AM – 9:00 AM" },
-  { id: "09:00", label: "9:00 AM – 10:00 AM" },
-  { id: "10:00", label: "10:00 AM – 11:00 AM" },
-  { id: "11:00", label: "11:00 AM – 12:00 PM" },
-  { id: "12:00", label: "12:00 PM – 1:00 PM" },
-  { id: "13:00", label: "1:00 PM – 2:00 PM" },
-  { id: "14:00", label: "2:00 PM – 3:00 PM" },
-  { id: "15:00", label: "3:00 PM – 4:00 PM" },
-  { id: "16:00", label: "4:00 PM – 5:00 PM" },
-  { id: "17:00", label: "5:00 PM – 6:00 PM" },
-  { id: "18:00", label: "6:00 PM – 7:00 PM" },
-  { id: "19:00", label: "7:00 PM – 8:00 PM" },
-  { id: "20:00", label: "8:00 PM – 9:00 PM" },
-];
-
-function readBookings(): PongalBooking[] {
-  try {
-    const saved = localStorage.getItem(BOOKINGS_KEY);
-    if (!saved) return [];
-
-    const parsed = JSON.parse(saved);
-    if (!Array.isArray(parsed)) return [];
-
-    return parsed.map((booking: PongalBooking) => {
-      const branch = BRANCHES.find(
-        (item) => item.id === booking.branchId,
-      );
-
-      return {
-        ...booking,
-        branchId: branch?.id ?? "tnagar",
-        branchName: branch?.name ?? "T. Nagar",
-      };
-    });
-  } catch {
-    return [];
-  }
-}
-
-function readPrice(): number {
-  try {
-    const saved = localStorage.getItem(PRICE_KEY);
-    return saved === null ? 0 : Number(saved);
-  } catch {
-    return 0;
-  }
-}
 
 function formatMoney(amount: number): string {
   return new Intl.NumberFormat("en-IN", {
@@ -105,70 +46,157 @@ function formatMoney(amount: number): string {
 }
 
 function formatDate(date: string): string {
-  return new Date(`${date}T00:00:00`).toLocaleDateString("en-IN", {
+  const datePart = date?.slice(0, 10);
+  const parsedDate = new Date(`${datePart}T00:00:00`);
+
+  if (!datePart || Number.isNaN(parsedDate.getTime())) {
+    return "Date unavailable";
+  }
+
+  return parsedDate.toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "short",
     year: "numeric",
   });
 }
 
-function getSlotLabel(slotId: string): string {
-  return (
-    COLLECTION_SLOTS.find((slot) => slot.id === slotId)?.label ?? slotId
-  );
-}
+export default function Pongal({
+  token,
+  role,
+}: {
+  token: string;
+  role: string;
+}) {
+  const canConfigurePongal = ["OWNER", "ADMIN", "MANAGER"].includes(role);
 
-function createToken(): string {
-  return `PGL${Date.now().toString().slice(-7)}`;
-}
+  const canUpdatePongalPayments = [
+    "OWNER",
+    "ADMIN",
+    "MANAGER",
+    "CASHIER",
+  ].includes(role);
 
-export default function Pongal() {
-  const [bookings, setBookings] = useState<PongalBooking[]>(readBookings);
-  const [thaliPrice, setThaliPrice] = useState<number>(readPrice());
+  const canUpdatePongalKitchen = [
+    "OWNER",
+    "ADMIN",
+    "MANAGER",
+    "KITCHEN",
+  ].includes(role);
 
-  const [selectedBranch, setSelectedBranch] = useState<string>(ALL_BRANCHES);
-
-  const [customerName, setCustomerName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [quantity, setQuantity] = useState(1);
-  const [collectionSlot, setCollectionSlot] = useState("08:00");
+  const [bookings, setBookings] = useState<PongalBooking[]>([]);
+  const [overview, setOverview] = useState<PongalAdminOverview | null>(null);
+  const [selectedEventId, setSelectedEventId] = useState("");
+  const [kitchenRows, setKitchenRows] = useState<
+    PongalAdminKitchenReportRow[]
+  >([]);
+  const [, setLoading] = useState(true);
+  const [, setRefreshing] = useState(false);
+  const [selectedBranch, setSelectedBranch] =
+    useState<string>(ALL_BRANCHES);
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState("");
 
   const [activeTab, setActiveTab] = useState<
-    "booking" | "bookings" | "kitchen"
+    "booking" | "bookings" | "kitchen" | "configuration"
   >("booking");
 
   const [selectedBooking, setSelectedBooking] =
     useState<PongalBooking | null>(null);
 
-  useEffect(() => {
-    localStorage.setItem(BOOKINGS_KEY, JSON.stringify(bookings));
-  }, [bookings]);
+  function mapBooking(booking: PongalAdminBooking): PongalBooking {
+    const bookingQuantity = booking.items.reduce(
+      (sum, item) => sum + item.quantity,
+      0,
+    );
+
+    return {
+      id: booking.id,
+      token: booking.reference,
+      customerName: booking.customerName,
+      phone: booking.customerPhone,
+      branchId: booking.outletId,
+      branchName: booking.outlet.name,
+      quantity: bookingQuantity,
+      collectionSlot: booking.slot.startsAt,
+      slotLabel: `${new Date(booking.slot.startsAt).toLocaleTimeString(
+        "en-IN",
+        {
+          timeZone: "Asia/Kolkata",
+          hour: "numeric",
+          minute: "2-digit",
+        },
+      )} – ${new Date(booking.slot.endsAt).toLocaleTimeString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        hour: "numeric",
+        minute: "2-digit",
+      })}`,
+      bookingStatus: booking.status,
+      kitchenStatus: booking.kitchenStatus,
+      totalAmount: Number(booking.totalAmount),
+      advanceAmount: Number(booking.advanceAmount),
+      balanceAmount: Number(booking.balanceAmount),
+      advancePaid: booking.advancePaymentStatus === "PAID",
+      balancePaid: booking.balancePaymentStatus === "PAID",
+      createdAt: booking.createdAt,
+    };
+  }
+
+  async function loadAdminData(
+    showLoading = false,
+    eventId = selectedEventId,
+  ) {
+    if (showLoading) {
+      setRefreshing(true);
+    }
+
+    try {
+      const nextOverview = await getPongalAdminOverview(
+        token,
+        eventId || undefined,
+      );
+
+      const resolvedEventId =
+        eventId &&
+        nextOverview.events?.some((event) => event.id === eventId)
+          ? eventId
+          : nextOverview.event.id;
+
+      const [nextBookings, nextKitchenRows] = await Promise.all([
+        getPongalAdminBookings(token, undefined, resolvedEventId),
+        getPongalAdminKitchenReport(token, undefined, resolvedEventId),
+      ]);
+
+      const mappedBookings = nextBookings.map(mapBooking);
+
+      setOverview(nextOverview);
+      setSelectedEventId(resolvedEventId);
+      setBookings(mappedBookings);
+      setKitchenRows(nextKitchenRows);
+      setNotice("");
+
+      return mappedBookings;
+    } catch (error) {
+      setNotice(
+        error instanceof Error
+          ? error.message
+          : "Unable to load Pongal admin data.",
+      );
+
+      return null;
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }
 
   useEffect(() => {
-    localStorage.setItem(PRICE_KEY, String(thaliPrice));
-  }, [thaliPrice]);
+    void loadAdminData();
+  }, [token]);
 
-  const today = new Date();
-
-  const todayString = [
-    today.getFullYear(),
-    String(today.getMonth() + 1).padStart(2, "0"),
-    String(today.getDate()).padStart(2, "0"),
-  ].join("-");
-
-  const bookingWindowOpen =
-    todayString >= BOOKING_OPEN_DATE &&
-    todayString <= BOOKING_CLOSE_DATE;
-
-  const totalAmount = thaliPrice * quantity;
-  const advanceAmount = Math.round((totalAmount / 2) * 100) / 100;
-  const balanceAmount = totalAmount - advanceAmount;
-
-  // Branch-wise bookings or combined bookings.
   const branchBookings = useMemo(() => {
-    if (selectedBranch === ALL_BRANCHES) return bookings;
+    if (selectedBranch === ALL_BRANCHES) {
+      return bookings;
+    }
 
     return bookings.filter(
       (booking) => booking.branchId === selectedBranch,
@@ -178,7 +206,9 @@ export default function Pongal() {
   const filteredBookings = useMemo(() => {
     const term = search.trim().toLowerCase();
 
-    if (!term) return branchBookings;
+    if (!term) {
+      return branchBookings;
+    }
 
     return branchBookings.filter(
       (booking) =>
@@ -193,11 +223,6 @@ export default function Pongal() {
     0,
   );
 
-  const totalSales = branchBookings.reduce(
-    (sum, booking) => sum + booking.totalAmount,
-    0,
-  );
-
   const totalAdvanceReceived = branchBookings.reduce(
     (sum, booking) =>
       sum + (booking.advancePaid ? booking.advanceAmount : 0),
@@ -206,155 +231,135 @@ export default function Pongal() {
 
   const pendingBalance = branchBookings.reduce(
     (sum, booking) =>
-      sum + (booking.balancePaid ? 0 : booking.balanceAmount),
+      sum +
+      (booking.advancePaid ? 0 : booking.advanceAmount) +
+      (booking.balancePaid ? 0 : booking.balanceAmount),
     0,
   );
 
-  const hourlyReport = COLLECTION_SLOTS.map((slot) => {
-    const slotBookings = branchBookings.filter(
-      (booking) => booking.collectionSlot === slot.id,
-    );
+  const hourlyReport = kitchenRows
+    .filter(
+      (row) =>
+        selectedBranch === ALL_BRANCHES ||
+        row.outletId === selectedBranch,
+    )
+    .map((row) => ({
+      id: `${row.outletId}-${row.slotId}`,
+      outletName: row.outletName,
+      label: `${new Date(row.startsAt).toLocaleTimeString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        hour: "numeric",
+        minute: "2-digit",
+      })} – ${new Date(row.endsAt).toLocaleTimeString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        hour: "numeric",
+        minute: "2-digit",
+      })}`,
+      bookingCount: row.bookingCount,
+      thaliCount: row.thaliQuantity,
+    }));
 
-    return {
-      ...slot,
-      bookingCount: slotBookings.length,
-      thaliCount: slotBookings.reduce(
-        (sum, booking) => sum + booking.quantity,
-        0,
-      ),
-    };
-  });
+  const kitchenTotalThalis = hourlyReport.reduce(
+    (sum, row) => sum + row.thaliCount,
+    0,
+  );
 
-  function createBooking(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const kitchenTotalBookings = hourlyReport.reduce(
+    (sum, row) => sum + row.bookingCount,
+    0,
+  );
+
+  async function updatePayment(
+    bookingId: string,
+    paymentType: "advance" | "balance",
+  ) {
     setNotice("");
 
-    if (selectedBranch === ALL_BRANCHES) {
-      setNotice("Please select an individual branch before creating a booking.");
+    if (!canUpdatePongalPayments) {
+      setNotice("You do not have permission to update payments.");
       return;
     }
 
-    if (!bookingWindowOpen) {
+    try {
+      if (paymentType === "advance") {
+        await markPongalAdvancePaid(token, bookingId);
+      } else {
+        await markPongalBalancePaid(token, bookingId);
+      }
+
+      const refreshedBookings = await loadAdminData(true);
+
+      if (!refreshedBookings) {
+        setNotice(
+          "Payment was updated, but the booking list could not be refreshed. Please refresh the page.",
+        );
+        return;
+      }
+
+      const message =
+        paymentType === "advance"
+          ? "Advance payment updated successfully."
+          : "Balance payment updated successfully.";
+
+      setNotice(message);
+
+      setSelectedBooking((current) =>
+        current?.id === bookingId
+          ? refreshedBookings.find(
+              (booking) => booking.id === bookingId,
+            ) ?? current
+          : current,
+      );
+    } catch (error) {
       setNotice(
-        `Advance bookings open on ${formatDate(BOOKING_OPEN_DATE)} and close on ${formatDate(BOOKING_CLOSE_DATE)}.`,
+        error instanceof Error
+          ? error.message
+          : "Unable to update payment.",
+      );
+    }
+  }
+
+  async function updateKitchenStatus(
+    bookingId: string,
+    status: PongalKitchenStatus,
+  ) {
+    setNotice("");
+
+    if (!canUpdatePongalKitchen) {
+      setNotice(
+        "You do not have permission to update kitchen status.",
       );
       return;
     }
 
-    if (!customerName.trim()) {
-      setNotice("Please enter the customer name.");
-      return;
+    try {
+      await updatePongalKitchenStatus(token, bookingId, status);
+
+      const refreshedBookings = await loadAdminData(true);
+
+      if (!refreshedBookings) {
+        setNotice(
+          "Kitchen status was updated, but the booking list could not be refreshed. Please refresh the page.",
+        );
+        return;
+      }
+
+      setNotice("Kitchen status updated successfully.");
+
+      setSelectedBooking((current) =>
+        current?.id === bookingId
+          ? refreshedBookings.find(
+              (booking) => booking.id === bookingId,
+            ) ?? current
+          : current,
+      );
+    } catch (error) {
+      setNotice(
+        error instanceof Error
+          ? error.message
+          : "Unable to update kitchen status.",
+      );
     }
-
-    if (!/^[6-9]\d{9}$/.test(phone.trim())) {
-      setNotice("Please enter a valid 10-digit Indian mobile number.");
-      return;
-    }
-
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
-      setNotice("Please enter a quantity between 1 and 100.");
-      return;
-    }
-
-    if (thaliPrice <= 0 || !Number.isFinite(thaliPrice)) {
-      setNotice("Please set the approved Pongal thali price first.");
-      return;
-    }
-
-    const branch = BRANCHES.find(
-      (item) => item.id === selectedBranch,
-    );
-
-    if (!branch) return;
-
-    const total = thaliPrice * quantity;
-    const advance = Math.round((total / 2) * 100) / 100;
-
-    const newBooking: PongalBooking = {
-      id:
-        typeof crypto !== "undefined" && crypto.randomUUID
-          ? crypto.randomUUID()
-          : `booking-${Date.now()}`,
-      token: createToken(),
-      customerName: customerName.trim(),
-      phone: phone.trim(),
-      branchId: branch.id,
-      branchName: branch.name,
-      quantity,
-      collectionSlot,
-      thaliPrice,
-      totalAmount: total,
-      advanceAmount: advance,
-      balanceAmount: total - advance,
-      advancePaid: false,
-      balancePaid: false,
-      createdAt: new Date().toISOString(),
-    };
-
-    setBookings((previous) => [newBooking, ...previous]);
-    setSelectedBooking(newBooking);
-    setCustomerName("");
-    setPhone("");
-    setQuantity(1);
-    setCollectionSlot("08:00");
-    setNotice(`Booking created successfully for ${branch.name}.`);
-    setActiveTab("bookings");
-  }
-
-  function updatePayment(
-    bookingId: string,
-    paymentType: "advance" | "balance",
-  ) {
-    const booking = bookings.find((item) => item.id === bookingId);
-
-    if (!booking) return;
-
-    if (paymentType === "balance" && !booking.advancePaid) {
-      setNotice("Collect the advance payment before marking the balance.");
-      return;
-    }
-
-    setBookings((previous) =>
-      previous.map((item) => {
-        if (item.id !== bookingId) return item;
-
-        return paymentType === "advance"
-          ? { ...item, advancePaid: true }
-          : { ...item, balancePaid: true };
-      }),
-    );
-
-    setSelectedBooking((previous) => {
-      if (!previous || previous.id !== bookingId) return previous;
-
-      return paymentType === "advance"
-        ? { ...previous, advancePaid: true }
-        : { ...previous, balancePaid: true };
-    });
-
-    setNotice(
-      paymentType === "advance"
-        ? "Advance payment marked as received."
-        : "Balance payment marked as received.",
-    );
-  }
-
-  function deleteBooking(bookingId: string) {
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this Pongal booking?",
-    );
-
-    if (!confirmed) return;
-
-    setBookings((previous) =>
-      previous.filter((booking) => booking.id !== bookingId),
-    );
-
-    if (selectedBooking?.id === bookingId) {
-      setSelectedBooking(null);
-    }
-
-    setNotice("Booking deleted.");
   }
 
   function printBooking(booking: PongalBooking) {
@@ -386,7 +391,7 @@ export default function Pongal() {
       booking.phone,
       booking.branchName,
       booking.quantity,
-      getSlotLabel(booking.collectionSlot),
+      booking.slotLabel,
       booking.totalAmount,
       booking.advanceAmount,
       booking.advancePaid ? "Yes" : "No",
@@ -408,25 +413,34 @@ export default function Pongal() {
 
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
+
     link.href = url;
     link.download = `pongal-bookings-${selectedBranch}.csv`;
     link.click();
+
     URL.revokeObjectURL(url);
   }
 
   const currentBranchName =
     selectedBranch === ALL_BRANCHES
-      ? "All Six Branches"
-      : BRANCHES.find((branch) => branch.id === selectedBranch)?.name ??
-        "T. Nagar";
+      ? "All Outlets"
+      : overview?.outlets.find(
+          (branch) => branch.id === selectedBranch,
+        )?.name ?? "Selected Outlet";
 
   return (
     <div className="pongal-page">
       <div className="pongal-hero">
         <div>
-          <span className="pongal-eyebrow">SHREE ANNAPOORNA FOODS</span>
+          <span className="pongal-eyebrow">
+            SHREE ANNAPOORNA FOODS
+          </span>
+
           <h1>Pongal Special Thali</h1>
-          <p>Special Pongal collection bookings · Six Branches</p>
+
+          <p>
+            Special Pongal collection bookings · Six Branches
+          </p>
 
           <div className="pongal-event-details">
             <span>Event: 14 January 2027</span>
@@ -435,17 +449,22 @@ export default function Pongal() {
         </div>
 
         <div className="pongal-hero-icon" aria-hidden="true">
-          🌾
+          {"\u{1F4BE}"}
         </div>
       </div>
 
       {/* BRANCH SELECTOR */}
 
-      <section className="pongal-panel" style={{ marginBottom: 20 }}>
+      <section
+        className="pongal-panel"
+        style={{ marginBottom: 20 }}
+      >
         <div className="pongal-panel-heading">
           <div>
             <h2>Branch Selection</h2>
-            <p>Select a branch to manage its Pongal bookings.</p>
+            <p>
+              Select a branch to manage its Pongal bookings.
+            </p>
           </div>
 
           <span className="pongal-branch-tag">
@@ -463,8 +482,11 @@ export default function Pongal() {
             setNotice("");
           }}
         >
-          <option value="all">All Six Branches – Combined View</option>
-          {BRANCHES.map((branch) => (
+          <option value="all">
+            All Outlets – Combined View
+          </option>
+
+          {(overview?.outlets ?? []).map((branch) => (
             <option key={branch.id} value={branch.id}>
               {branch.name}
             </option>
@@ -503,7 +525,7 @@ export default function Pongal() {
           className={activeTab === "booking" ? "active" : ""}
           onClick={() => setActiveTab("booking")}
         >
-          New Booking
+          Event Overview
         </button>
 
         <button
@@ -519,6 +541,17 @@ export default function Pongal() {
         >
           Kitchen Report
         </button>
+
+        {canConfigurePongal && (
+          <button
+            className={
+              activeTab === "configuration" ? "active" : ""
+            }
+            onClick={() => setActiveTab("configuration")}
+          >
+            Configuration
+          </button>
+        )}
       </div>
 
       {notice && (
@@ -527,15 +560,17 @@ export default function Pongal() {
         </div>
       )}
 
-      {/* NEW BOOKING */}
+      {/* EVENT OVERVIEW */}
 
       {activeTab === "booking" && (
         <div className="pongal-content-grid">
           <section className="pongal-panel">
             <div className="pongal-panel-heading">
               <div>
-                <h2>Create Pongal Booking</h2>
-                <p>Enter customer and collection details.</p>
+                <h2>Event Overview</h2>
+                <p>
+                  Live event configuration from the backend.
+                </p>
               </div>
 
               <span className="pongal-branch-tag">
@@ -543,173 +578,185 @@ export default function Pongal() {
               </span>
             </div>
 
-            {selectedBranch === ALL_BRANCHES && (
-              <div className="pongal-booking-closed">
-                <strong>Select an individual branch.</strong>
-                <p>
-                  All Branches is a combined reporting view. Select a
-                  specific branch before creating a booking.
-                </p>
-              </div>
-            )}
+            {overview && (
+              <>
+                <div className="pongal-info-note">
+                  <label htmlFor="pongal-event-select">
+                    Select event
+                  </label>
 
-            {!bookingWindowOpen && (
-              <div className="pongal-booking-closed">
-                <strong>Advance booking is not open yet.</strong>
-                <p>
-                  Booking opens on {formatDate(BOOKING_OPEN_DATE)} and
-                  closes on {formatDate(BOOKING_CLOSE_DATE)}.
-                </p>
-              </div>
-            )}
+                  <select
+                    id="pongal-event-select"
+                    value={selectedEventId}
+                    onChange={(event) => {
+                      setSelectedEventId(event.target.value);
+                      void loadAdminData(
+                        true,
+                        event.target.value,
+                      );
+                    }}
+                  >
+                    {(overview.events ?? [overview.event]).map(
+                      (event) => (
+                        <option
+                          key={event.id}
+                          value={event.id}
+                        >
+                          {event.name}{" "}
+                          {event.isActive
+                            ? "(Active)"
+                            : "(Inactive)"}
+                        </option>
+                      ),
+                    )}
+                  </select>
 
-            <form onSubmit={createBooking} className="pongal-form">
-              <label>
-                Customer name
-                <input
-                  value={customerName}
-                  onChange={(event) => setCustomerName(event.target.value)}
-                  placeholder="Enter customer name"
-                  required
-                />
-              </label>
+                  <strong>{overview.event.name}</strong>
 
-              <label>
-                Mobile number
-                <input
-                  value={phone}
-                  onChange={(event) =>
-                    setPhone(event.target.value.replace(/\D/g, "").slice(0, 10))
-                  }
-                  placeholder="10-digit mobile number"
-                  inputMode="numeric"
-                  maxLength={10}
-                  required
-                />
-              </label>
+                  <p>
+                    Event date:{" "}
+                    {formatDate(overview.event.eventDate)}
+                  </p>
 
-              <label>
-                Number of thalis
-                <input
-                  type="number"
-                  min="1"
-                  max="100"
-                  step="1"
-                  value={quantity}
-                  onChange={(event) =>
-                    setQuantity(Math.max(1, Number(event.target.value)))
-                  }
-                  required
-                />
-              </label>
+                  <p>
+                    Booking window:{" "}
+                    {formatDate(
+                      overview.event.bookingOpenDate,
+                    )}
+                    {" – "}
+                    {formatDate(
+                      overview.event.bookingCloseDate,
+                    )}
+                  </p>
 
-              <label>
-                Collection time
-                <select
-                  value={collectionSlot}
-                  onChange={(event) => setCollectionSlot(event.target.value)}
-                >
-                  {COLLECTION_SLOTS.map((slot) => (
-                    <option key={slot.id} value={slot.id}>
-                      {slot.label}
-                    </option>
+                  <p>
+                    Event status:{" "}
+                    {overview.event.isActive
+                      ? "Active"
+                      : "Inactive"}
+                  </p>
+                </div>
+
+                {(overview.outlets ?? [])
+                  .filter((outlet) =>
+                    selectedBranch === ALL_BRANCHES
+                      ? true
+                      : outlet.id === selectedBranch,
+                  )
+                  .map((outlet) => (
+                    <div
+                      className="pongal-info-note"
+                      key={outlet.id}
+                    >
+                      <strong>
+                        {outlet.name} ({outlet.code})
+                      </strong>
+
+                      <p>Menu pricing and availability</p>
+
+                      {(outlet.pongalOutletItems ?? []).map(
+                        (item) => (
+                          <p key={item.menuItem.id}>
+                            {item.menuItem.name}:{" "}
+                            {item.price == null
+                              ? "Price not configured"
+                              : formatMoney(
+                                  Number(item.price),
+                                )}
+                            {" · "}
+                            {item.isAvailable &&
+                            item.menuItem.isActive
+                              ? "Available"
+                              : "Unavailable"}
+                          </p>
+                        ),
+                      )}
+
+                      <p>Collection slots</p>
+
+                      {(outlet.pongalSlots ?? []).map(
+                        (slot) => (
+                          <p key={slot.id}>
+                            {new Date(
+                              slot.startsAt,
+                            ).toLocaleTimeString("en-IN", {
+                              timeZone: "Asia/Kolkata",
+                              hour: "numeric",
+                              minute: "2-digit",
+                            })}
+                            {" – "}
+                            {new Date(
+                              slot.endsAt,
+                            ).toLocaleTimeString("en-IN", {
+                              timeZone: "Asia/Kolkata",
+                              hour: "numeric",
+                              minute: "2-digit",
+                            })}
+                            {" · "}
+                            {slot.reservedQuantity}/
+                            {slot.capacity} reserved
+                            {" · "}
+                            {slot.isActive
+                              ? "Active"
+                              : "Inactive"}
+                          </p>
+                        ),
+                      )}
+                    </div>
                   ))}
-                </select>
-              </label>
-
-              <div className="pongal-price-box">
-                <div>
-                  <span>Thali price</span>
-                  <strong>{formatMoney(thaliPrice)}</strong>
-                </div>
-
-                <div>
-                  <span>Quantity</span>
-                  <strong>{quantity}</strong>
-                </div>
-
-                <div>
-                  <span>Total amount</span>
-                  <strong>{formatMoney(totalAmount)}</strong>
-                </div>
-
-                <div>
-                  <span>50% advance</span>
-                  <strong>{formatMoney(advanceAmount)}</strong>
-                </div>
-
-                <div>
-                  <span>Balance at collection</span>
-                  <strong>{formatMoney(balanceAmount)}</strong>
-                </div>
-              </div>
-
-              <button
-                className="pongal-primary-button"
-                type="submit"
-                disabled={
-                  !bookingWindowOpen ||
-                  thaliPrice <= 0 ||
-                  selectedBranch === ALL_BRANCHES
-                }
-              >
-                Create Booking
-              </button>
-            </form>
+              </>
+            )}
           </section>
 
           <aside className="pongal-panel pongal-price-settings">
-            <h2>Thali Price Setup</h2>
-
-            <p>
-              Enter the approved price. This price is currently shared
-              across all six branches.
-            </p>
-
-            <label>
-              Approved price per thali (₹)
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={thaliPrice || ""}
-                placeholder="Enter approved price"
-                onChange={(event) =>
-                  setThaliPrice(
-                    event.target.value === ""
-                      ? 0
-                      : Math.max(0, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
+            <h2>Admin Operations</h2>
 
             <div className="pongal-info-note">
-              <strong>Payment process</strong>
+              <strong>Customer bookings</strong>
               <p>
-                The system calculates 50% advance and 50% balance.
-                Staff must manually mark payments as received.
+                Customers create their bookings through the
+                public Pongal ordering page. This admin screen
+                displays bookings from the backend database.
+              </p>
+            </div>
+
+            <div className="pongal-info-note">
+              <strong>Payment management</strong>
+              <p>
+                Staff can record advance and balance payments
+                after receiving them. Payment status is saved
+                by the backend.
               </p>
             </div>
 
             <div className="pongal-info-note">
               <strong>Kitchen preparation</strong>
               <p>
-                Bookings are grouped by collection hour for the selected
-                branch.
-              </p>
-            </div>
-
-            <div className="pongal-info-note">
-              <strong>Six-branch management</strong>
-              <p>
-                Each booking is saved with its selected branch. Use All
-                Six Branches to view combined booking reports.
+                View collection quantities and update kitchen
+                progress from the Kitchen Report.
               </p>
             </div>
           </aside>
         </div>
       )}
+
+      {/* CONFIGURATION */}
+
+      {canConfigurePongal &&
+        activeTab === "configuration" &&
+        overview && (
+          <PongalConfiguration
+            token={token}
+            overview={overview}
+            eventId={selectedEventId}
+            onRefresh={(nextEventId) =>
+              loadAdminData(
+                true,
+                nextEventId ?? selectedEventId,
+              )
+            }
+          />
+        )}
 
       {/* BOOKING LIST */}
 
@@ -719,7 +766,8 @@ export default function Pongal() {
             <div>
               <h2>Pongal Booking List</h2>
               <p>
-                {currentBranchName} · {filteredBookings.length} bookings
+                {currentBranchName} ·{" "}
+                {filteredBookings.length} bookings
               </p>
             </div>
 
@@ -745,7 +793,9 @@ export default function Pongal() {
                   <th>Token</th>
                   <th>Customer</th>
                   <th>Phone</th>
-                  {selectedBranch === ALL_BRANCHES && <th>Branch</th>}
+                  {selectedBranch === ALL_BRANCHES && (
+                    <th>Branch</th>
+                  )}
                   <th>Quantity</th>
                   <th>Collection</th>
                   <th>Total</th>
@@ -770,8 +820,10 @@ export default function Pongal() {
                     )}
 
                     <td>{booking.quantity}</td>
-                    <td>{getSlotLabel(booking.collectionSlot)}</td>
-                    <td>{formatMoney(booking.totalAmount)}</td>
+                    <td>{booking.slotLabel}</td>
+                    <td>
+                      {formatMoney(booking.totalAmount)}
+                    </td>
 
                     <td>
                       <span
@@ -781,7 +833,9 @@ export default function Pongal() {
                             : "pongal-payment-pending"
                         }
                       >
-                        {booking.advancePaid ? "Paid" : "Pending"}
+                        {booking.advancePaid
+                          ? "Paid"
+                          : "Pending"}
                       </span>
                     </td>
 
@@ -793,25 +847,28 @@ export default function Pongal() {
                             : "pongal-payment-pending"
                         }
                       >
-                        {booking.balancePaid ? "Paid" : "Pending"}
+                        {booking.balancePaid
+                          ? "Paid"
+                          : "Pending"}
                       </span>
                     </td>
 
                     <td>
                       <div className="pongal-actions">
-                        <button onClick={() => setSelectedBooking(booking)}>
+                        <button
+                          onClick={() =>
+                            setSelectedBooking(booking)
+                          }
+                        >
                           View
                         </button>
 
-                        <button onClick={() => printBooking(booking)}>
-                          Print
-                        </button>
-
                         <button
-                          className="pongal-delete-button"
-                          onClick={() => deleteBooking(booking.id)}
+                          onClick={() =>
+                            printBooking(booking)
+                          }
                         >
-                          Delete
+                          Print
                         </button>
                       </div>
                     </td>
@@ -821,7 +878,11 @@ export default function Pongal() {
                 {filteredBookings.length === 0 && (
                   <tr>
                     <td
-                      colSpan={selectedBranch === ALL_BRANCHES ? 10 : 9}
+                      colSpan={
+                        selectedBranch === ALL_BRANCHES
+                          ? 10
+                          : 9
+                      }
                       className="pongal-empty"
                     >
                       No Pongal bookings found.
@@ -832,11 +893,15 @@ export default function Pongal() {
             </table>
           </div>
 
+          {/* SELECTED BOOKING DETAILS */}
+
           {selectedBooking && (
             <div className="pongal-booking-detail">
               <div className="pongal-panel-heading">
                 <div>
-                  <h3>Booking: {selectedBooking.token}</h3>
+                  <h3>
+                    Booking: {selectedBooking.token}
+                  </h3>
                   <p>{selectedBooking.customerName}</p>
                 </div>
 
@@ -856,51 +921,166 @@ export default function Pongal() {
                 <strong>{selectedBooking.branchName}</strong>
 
                 <span>Quantity</span>
-                <strong>{selectedBooking.quantity} thali(s)</strong>
+                <strong>
+                  {selectedBooking.quantity} thali(s)
+                </strong>
 
                 <span>Collection slot</span>
-                <strong>{getSlotLabel(selectedBooking.collectionSlot)}</strong>
+                <strong>{selectedBooking.slotLabel}</strong>
 
                 <span>Total</span>
-                <strong>{formatMoney(selectedBooking.totalAmount)}</strong>
+                <strong>
+                  {formatMoney(selectedBooking.totalAmount)}
+                </strong>
 
                 <span>Advance</span>
-                <strong>{formatMoney(selectedBooking.advanceAmount)}</strong>
+                <strong>
+                  {formatMoney(selectedBooking.advanceAmount)}
+                </strong>
 
                 <span>Balance</span>
-                <strong>{formatMoney(selectedBooking.balanceAmount)}</strong>
+                <strong>
+                  {formatMoney(selectedBooking.balanceAmount)}
+                </strong>
               </div>
 
-              <div className="pongal-payment-actions">
-                <button
-                  disabled={selectedBooking.advancePaid}
-                  onClick={() =>
-                    updatePayment(selectedBooking.id, "advance")
-                  }
-                >
-                  {selectedBooking.advancePaid
-                    ? "Advance Received"
-                    : "Mark Advance Received"}
-                </button>
+              {/* PAYMENT ACTIONS */}
 
-                <button
-                  disabled={
-                    !selectedBooking.advancePaid ||
-                    selectedBooking.balancePaid
-                  }
-                  onClick={() =>
-                    updatePayment(selectedBooking.id, "balance")
-                  }
-                >
-                  {selectedBooking.balancePaid
-                    ? "Balance Received"
-                    : "Mark Balance Received"}
-                </button>
+              {canUpdatePongalPayments && (
+                <div className="pongal-payment-actions">
+                  <button
+                    disabled={selectedBooking.advancePaid}
+                    onClick={() =>
+                      updatePayment(
+                        selectedBooking.id,
+                        "advance",
+                      )
+                    }
+                  >
+                    {selectedBooking.advancePaid
+                      ? "Advance Received"
+                      : "Mark Advance Received"}
+                  </button>
+
+                  <button
+                    disabled={
+                      !selectedBooking.advancePaid ||
+                      selectedBooking.balancePaid
+                    }
+                    onClick={() =>
+                      updatePayment(
+                        selectedBooking.id,
+                        "balance",
+                      )
+                    }
+                  >
+                    {selectedBooking.balancePaid
+                      ? "Balance Received"
+                      : "Mark Balance Received"}
+                  </button>
+                </div>
+              )}
+
+              {/* KITCHEN ACTIONS */}
+
+              <div className="pongal-payment-actions">
+                <div>
+                  <strong>Kitchen preparation</strong>
+
+                  <p>
+                    Booking:{" "}
+                    {selectedBooking.bookingStatus.replaceAll(
+                      "_",
+                      " ",
+                    )}
+                  </p>
+
+                  <p>
+                    Kitchen:{" "}
+                    {selectedBooking.kitchenStatus.replaceAll(
+                      "_",
+                      " ",
+                    )}
+                  </p>
+                </div>
+
+                {canUpdatePongalKitchen && (
+                  <>
+                    {selectedBooking.bookingStatus ===
+                      "CONFIRMED" &&
+                      selectedBooking.advancePaid &&
+                      selectedBooking.kitchenStatus ===
+                        "NOT_QUEUED" && (
+                        <button
+                          onClick={() =>
+                            updateKitchenStatus(
+                              selectedBooking.id,
+                              "QUEUED",
+                            )
+                          }
+                        >
+                          Mark Queued
+                        </button>
+                      )}
+
+                    {selectedBooking.bookingStatus ===
+                      "CONFIRMED" &&
+                      selectedBooking.advancePaid &&
+                      selectedBooking.kitchenStatus ===
+                        "QUEUED" && (
+                        <button
+                          onClick={() =>
+                            updateKitchenStatus(
+                              selectedBooking.id,
+                              "PREPARING",
+                            )
+                          }
+                        >
+                          Start Preparing
+                        </button>
+                      )}
+
+                    {selectedBooking.bookingStatus ===
+                      "CONFIRMED" &&
+                      selectedBooking.advancePaid &&
+                      selectedBooking.kitchenStatus ===
+                        "PREPARING" && (
+                        <button
+                          onClick={() =>
+                            updateKitchenStatus(
+                              selectedBooking.id,
+                              "READY",
+                            )
+                          }
+                        >
+                          Mark Ready
+                        </button>
+                      )}
+
+                    {selectedBooking.bookingStatus ===
+                      "CONFIRMED" &&
+                      selectedBooking.advancePaid &&
+                      selectedBooking.kitchenStatus ===
+                        "READY" && (
+                        <button
+                          onClick={() =>
+                            updateKitchenStatus(
+                              selectedBooking.id,
+                              "COLLECTED",
+                            )
+                          }
+                        >
+                          Mark Collected
+                        </button>
+                      )}
+                  </>
+                )}
               </div>
 
               {!selectedBooking.advancePaid && (
                 <p className="pongal-small-note">
-                  Mark the advance as received before marking the balance.
+                  Mark the advance as received before marking
+                  the balance.
                 </p>
               )}
             </div>
@@ -916,36 +1096,62 @@ export default function Pongal() {
             <div>
               <h2>Hourly Kitchen Preparation Report</h2>
               <p>
-                {currentBranchName} · 14 January 2027 · Thalis grouped by
-                collection time
+                {currentBranchName} · 14 January 2027 ·
+                Thalis grouped by collection time
               </p>
             </div>
 
-            <span className="pongal-branch-tag">Kitchen</span>
+            <span className="pongal-branch-tag">
+              Kitchen
+            </span>
           </div>
 
           <div className="pongal-kitchen-summary">
             <div>
               <span>Total booked thalis</span>
-              <strong>{totalThalis}</strong>
+              <strong>{kitchenTotalThalis}</strong>
             </div>
 
             <div>
               <span>Total bookings</span>
-              <strong>{branchBookings.length}</strong>
+              <strong>{kitchenTotalBookings}</strong>
             </div>
 
             <div>
               <span>Estimated sales</span>
-              <strong>{formatMoney(totalSales)}</strong>
+              <strong>
+                {formatMoney(
+                  branchBookings
+                    .filter(
+                      (booking) =>
+                        booking.advancePaid &&
+                        booking.bookingStatus !== "CANCELLED" &&
+                        booking.bookingStatus !== "EXPIRED",
+                    )
+                    .reduce(
+                      (sum, booking) =>
+                        sum + booking.totalAmount,
+                      0,
+                    ),
+                )}
+              </strong>
             </div>
           </div>
 
           <div className="pongal-hourly-grid">
             {hourlyReport.map((slot) => (
-              <div className="pongal-hour-card" key={slot.id}>
+              <div
+                className="pongal-hour-card"
+                key={slot.id}
+              >
+                {selectedBranch === ALL_BRANCHES && (
+                  <small>{slot.outletName}</small>
+                )}
+
                 <span>{slot.label}</span>
+
                 <strong>{slot.thaliCount}</strong>
+
                 <small>
                   {slot.bookingCount} booking
                   {slot.bookingCount === 1 ? "" : "s"}
@@ -956,15 +1162,15 @@ export default function Pongal() {
 
           <div className="pongal-kitchen-total">
             <span>Total thalis to prepare</span>
-            <strong>{totalThalis}</strong>
+            <strong>{kitchenTotalThalis}</strong>
           </div>
         </section>
       )}
 
       <div className="pongal-footer-note">
-        <strong>Demo data note:</strong> Bookings, price and payment updates
-        are stored in this browser only. Connect the backend and database
-        before using this for live customer bookings.
+        <strong>Backend data:</strong> Event settings,
+        bookings, payment records and kitchen updates are
+        loaded from the backend database.
       </div>
 
       {/* PRINT RECEIPT */}
@@ -975,31 +1181,37 @@ export default function Pongal() {
             <h2>SHREE ANNAPOORNA FOODS</h2>
             <h3>PONGAL SPECIAL THALI</h3>
             <p>Event date: 14 January 2027</p>
+
             <hr />
 
             <p>
-              <strong>Token:</strong> {selectedBooking.token}
+              <strong>Token:</strong>{" "}
+              {selectedBooking.token}
             </p>
 
             <p>
-              <strong>Customer:</strong> {selectedBooking.customerName}
+              <strong>Customer:</strong>{" "}
+              {selectedBooking.customerName}
             </p>
 
             <p>
-              <strong>Phone:</strong> {selectedBooking.phone}
+              <strong>Phone:</strong>{" "}
+              {selectedBooking.phone}
             </p>
 
             <p>
-              <strong>Branch:</strong> {selectedBooking.branchName}
+              <strong>Branch:</strong>{" "}
+              {selectedBooking.branchName}
             </p>
 
             <p>
-              <strong>Quantity:</strong> {selectedBooking.quantity}
+              <strong>Quantity:</strong>{" "}
+              {selectedBooking.quantity}
             </p>
 
             <p>
               <strong>Collection:</strong>{" "}
-              {getSlotLabel(selectedBooking.collectionSlot)}
+              {selectedBooking.slotLabel}
             </p>
 
             <hr />
@@ -1012,13 +1224,19 @@ export default function Pongal() {
             <p>
               <strong>Advance:</strong>{" "}
               {formatMoney(selectedBooking.advanceAmount)} (
-              {selectedBooking.advancePaid ? "Paid" : "Pending"})
+              {selectedBooking.advancePaid
+                ? "Paid"
+                : "Pending"}
+              )
             </p>
 
             <p>
               <strong>Balance:</strong>{" "}
               {formatMoney(selectedBooking.balanceAmount)} (
-              {selectedBooking.balancePaid ? "Paid" : "Pending"})
+              {selectedBooking.balancePaid
+                ? "Paid"
+                : "Pending"}
+              )
             </p>
 
             <hr />

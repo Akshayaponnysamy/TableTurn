@@ -14,6 +14,8 @@ import {
     emitToOutlet,
     emitToStation
 } from "../lib/socket";
+import request from "supertest";
+import { getBusinessDate } from "../services/inventory.service";
 import { StaffRole } from "../generated/prisma/client";
 
 let httpServer: HttpServer;
@@ -24,9 +26,12 @@ let companyId = "";
 let outletA = "";
 let outletB = "";
 let stationA = "";
+let stationB = "";
 let staffA = "";
 let tokenA = "";
 let tokenManager = "";
+let menuItemId = "";
+let clientMenuItemId = "";
 
 const clients: ClientSocket[] = [];
 
@@ -143,7 +148,50 @@ before(async () => {
         }
     });
 
+
+    const secondStation = await prisma.station.create({
+        data: {
+            name: "Kitchen B",
+            outletId: outletA,
+            companyId
+        }
+    });
+
+    stationB = secondStation.id;
     stationA = station.id;
+    const menu = await prisma.menuItem.create({
+        data: { companyId, name: "Socket Recovery Test Item", price: "50.00" }
+    });
+    menuItemId = menu.id;
+
+    const clientMenu = await prisma.clientMenuItem.create({
+        data: {
+            companyId,
+            sourceRow: 1,
+            clientItemCode: "SOCKET-" + Date.now(),
+            name: "Socket Recovery Test Item",
+            isActive: true,
+            operationalMenuItemId: menuItemId
+        }
+    });
+    clientMenuItemId = clientMenu.id;
+
+    await prisma.clientOutletMenuPrice.create({
+        data: { outletId: outletA, clientMenuItemId, companyId, price: "50.00", isAvailable: true }
+    });
+
+    await prisma.outletMenuItem.create({
+        data: {
+            outletId: outletA,
+            menuItemId,
+            assignedStationId: stationA,
+            stockCount: 10,
+            dailySold: 0,
+            dailyLimit: null,
+            businessDate: getBusinessDate(),
+            isAvailable: true
+        }
+    });
 
     const staff = await prisma.staff.create({
         data: {
@@ -221,6 +269,25 @@ after(async () => {
     }
 
     if (companyId) {
+        await prisma.order.deleteMany({
+            where: { outletId: outletA }
+        });
+
+        await prisma.outletMenuItem.deleteMany({
+            where: { outletId: outletA }
+        });
+
+        await prisma.clientOutletMenuPrice.deleteMany({
+            where: { outletId: outletA }
+        });
+
+        await prisma.clientMenuItem.deleteMany({
+            where: { companyId }
+        });
+
+        await prisma.menuItem.deleteMany({
+            where: { companyId }
+        });
         await prisma.staff.deleteMany({
             where: { companyId }
         });
@@ -309,6 +376,80 @@ test("Authorized staff can join assigned kitchen station", async () => {
             ?.has(socket.id!)
     );
 });
+test("Switching kitchen stations leaves the previous station room", async () => {
+    const socket = await connect(tokenA);
+
+    const firstJoin = await joinRoom(socket, "station:join", {
+        stationId: stationA
+    });
+
+    assert.equal(firstJoin.success, true);
+
+    assert.equal(
+        socketServer.sockets.adapter.rooms
+            .get(`station:${stationA}`)
+            ?.has(socket.id!) ?? false,
+        true
+    );
+
+    const secondJoin = await joinRoom(socket, "station:join", {
+        stationId: stationB
+    });
+
+    assert.equal(secondJoin.success, true);
+    assert.equal(secondJoin.stationId, stationB);
+
+    assert.equal(
+        socketServer.sockets.adapter.rooms
+            .get(`station:${stationA}`)
+            ?.has(socket.id!) ?? false,
+        false,
+        "Socket must leave the previously selected station"
+    );
+
+    assert.equal(
+        socketServer.sockets.adapter.rooms
+            .get(`station:${stationB}`)
+            ?.has(socket.id!) ?? false,
+        true,
+        "Socket must join the newly selected station"
+    );
+});
+test("new-ticket events are isolated to the assigned kitchen station", async () => {
+    const kitchenA = await connect(tokenA);
+    const kitchenB = await connect(tokenA);
+
+    const joinedA = await joinRoom(kitchenA, "station:join", {
+        stationId: stationA
+    });
+    const joinedB = await joinRoom(kitchenB, "station:join", {
+        stationId: stationB
+    });
+
+    assert.equal(joinedA.success, true);
+    assert.equal(joinedB.success, true);
+
+    const receivedByA = waitForEvent(kitchenA, "new-ticket");
+
+    let receivedByB = false;
+    kitchenB.once("new-ticket", () => {
+        receivedByB = true;
+    });
+
+    emitToStation(stationA, "new-ticket", {
+        outletId: outletA,
+        stationId: stationA,
+        orderId: "station-isolation-test"
+    });
+
+    const payload = await receivedByA;
+
+    await new Promise(resolve => setTimeout(resolve, 250));
+
+    assert.equal(payload.stationId, stationA);
+    assert.equal(payload.outletId, outletA);
+    assert.equal(receivedByB, false);
+});
 test("Outlet and station events reach connected screens", async () => {
   const socket = await connect(tokenA);
 
@@ -337,4 +478,117 @@ test("Outlet and station events reach connected screens", async () => {
 
   assert.equal(inventory.outletId, outletA);
   assert.equal(order.id, "socket-test-order");
+});
+
+test("Reconnected kitchen screen recovers orders missed while disconnected", async () => {
+    const kitchenA = await connect(tokenA);
+    const kitchenB = await connect(tokenA);
+
+    const joinedA = await joinRoom(kitchenA, "station:join", {
+        stationId: stationA
+    });
+
+    const joinedB = await joinRoom(kitchenB, "station:join", {
+        stationId: stationB
+    });
+
+    assert.equal(joinedA.success, true);
+    assert.equal(joinedB.success, true);
+
+    const previousSocketId = kitchenA.id!;
+
+    kitchenA.disconnect();
+
+    await new Promise(resolve => setTimeout(resolve, 100));
+
+    assert.equal(
+        socketServer.sockets.adapter.rooms
+            .get(`station:${stationA}`)
+            ?.has(previousSocketId) ?? false,
+        false
+    );
+
+    let ticketReceivedByB = false;
+    kitchenB.once("new-ticket", () => {
+        ticketReceivedByB = true;
+    });
+
+    // Create a real order while Kitchen A is disconnected.
+    const createResponse = await request(app)
+        .post("/api/v1/orders")
+        .set("Authorization", `Bearer ${tokenA}`)
+        .send({
+            outletId: outletA,
+            items: [{ clientMenuItemId, quantity: 1 }]
+        });
+
+    assert.equal(createResponse.status, 201);
+    assert.equal(createResponse.body.success, true);
+
+    const missedOrderId = createResponse.body.data.id;
+
+    assert.ok(missedOrderId, "Created order should have an ID");
+
+    await new Promise(resolve => setTimeout(resolve, 250));
+
+    assert.equal(
+        ticketReceivedByB,
+        false,
+        "Kitchen B must not receive Kitchen A's ticket"
+    );
+
+    const reconnected = new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(
+            () => reject(new Error("Socket reconnection timed out")),
+            3000
+        );
+
+        kitchenA.once("connect", () => {
+            clearTimeout(timer);
+            resolve();
+        });
+    });
+
+    kitchenA.connect();
+    await reconnected;
+
+    assert.notEqual(kitchenA.id, previousSocketId);
+
+    // Simulate the frontend rejoining its selected station.
+    const rejoined = await joinRoom(kitchenA, "station:join", {
+        stationId: stationA
+    });
+
+    assert.equal(rejoined.success, true);
+    assert.equal(rejoined.stationId, stationA);
+
+    assert.ok(
+        socketServer.sockets.adapter.rooms
+            .get(`station:${stationA}`)
+            ?.has(kitchenA.id!)
+    );
+
+    // Simulate the frontend REST queue refresh after reconnect.
+    const queueA = await request(app)
+        .get(`/api/v1/orders/kitchen/${outletA}/${stationA}`)
+        .set("Authorization", `Bearer ${tokenA}`);
+
+    assert.equal(queueA.status, 200);
+
+    assert.ok(
+        queueA.body.data.some((order: { id: string }) => order.id === missedOrderId),
+        "Kitchen A queue should recover the order created while disconnected"
+    );
+
+    const queueB = await request(app)
+        .get(`/api/v1/orders/kitchen/${outletA}/${stationB}`)
+        .set("Authorization", `Bearer ${tokenA}`);
+
+    assert.equal(queueB.status, 200);
+
+    assert.equal(
+        queueB.body.data.some((order: { id: string }) => order.id === missedOrderId),
+        false,
+        "Kitchen B queue must not contain Kitchen A's order"
+    );
 });

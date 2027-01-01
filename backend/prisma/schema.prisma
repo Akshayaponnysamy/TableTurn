@@ -36,6 +36,7 @@ model Company {
   staff           Staff[]
   menuItems       MenuItem[]
   clientMenuItems ClientMenuItem[]
+  pongalEvents    PongalEvent[]
 }
 
 model Outlet {
@@ -47,12 +48,15 @@ model Outlet {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  company          Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  stations         Station[]
-  staff            Staff[]
-  menuInventory    OutletMenuItem[]
-  clientMenuPrices ClientOutletMenuPrice[]
-  orders           Order[]
+  company           Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  stations          Station[]
+  staff             Staff[]
+  menuInventory     OutletMenuItem[]
+  clientMenuPrices  ClientOutletMenuPrice[]
+  orders            Order[]
+  pongalOutletItems PongalOutletMenuItem[]
+  pongalSlots       PongalSlot[]
+  pongalBookings    PongalBooking[]
 
   @@unique([companyId, code])
   @@unique([id, companyId])
@@ -140,11 +144,11 @@ model OutletMenuItem {
 }
 
 model Order {
-  id          String      @id @default(cuid())
-  outletId    String
-  createdById String?
-  status      OrderStatus @default(PENDING)
-  totalAmount Decimal     @db.Decimal(10, 2)
+  id              String      @id @default(cuid())
+  outletId        String
+  createdById     String?
+  status          OrderStatus @default(PENDING)
+  totalAmount     Decimal     @db.Decimal(10, 2)
   // Sent by the client so that a retried request never creates a second order.
   clientRequestId String?
   customerName    String?
@@ -152,8 +156,8 @@ model Order {
   paymentMode     String?
   source          String?
   orderType       String?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
 
   outlet    Outlet      @relation(fields: [outletId], references: [id], onDelete: Restrict)
   createdBy Staff?      @relation(fields: [createdById], references: [id], onDelete: SetNull)
@@ -201,9 +205,9 @@ model ClientMenuItem {
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
-  company              Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  outletPrices         ClientOutletMenuPrice[]
-  operationalMenuItem  MenuItem?               @relation(fields: [operationalMenuItemId, companyId], references: [id, companyId], onDelete: Restrict)
+  company             Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  outletPrices        ClientOutletMenuPrice[]
+  operationalMenuItem MenuItem?               @relation(fields: [operationalMenuItemId, companyId], references: [id, companyId], onDelete: Restrict)
 
   @@unique([companyId, sourceRow])
   @@unique([id, companyId])
@@ -222,9 +226,168 @@ model ClientOutletMenuPrice {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  outlet         Outlet        @relation(fields: [outletId, companyId], references: [id, companyId], onDelete: Cascade)
+  outlet         Outlet         @relation(fields: [outletId, companyId], references: [id, companyId], onDelete: Cascade)
   clientMenuItem ClientMenuItem @relation(fields: [clientMenuItemId, companyId], references: [id, companyId], onDelete: Cascade)
 
   @@unique([outletId, clientMenuItemId])
   @@index([clientMenuItemId])
+}
+
+enum PongalBookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+  COMPLETED
+}
+
+enum PongalKitchenStatus {
+  NOT_QUEUED
+  QUEUED
+  PREPARING
+  READY
+  COLLECTED
+  CANCELLED
+}
+
+enum PongalPaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+model PongalEvent {
+  id               String   @id @default(cuid())
+  companyId        String
+  name             String
+  slug             String   @unique
+  eventDate        DateTime @db.Date
+  bookingOpenDate  DateTime @db.Date
+  bookingCloseDate DateTime @db.Date
+  isActive         Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  company     Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  menuItems   PongalMenuItem[]
+  outletItems PongalOutletMenuItem[]
+  slots       PongalSlot[]
+  bookings    PongalBooking[]
+
+  @@unique([id, companyId])
+  @@index([companyId, isActive])
+  @@index([eventDate])
+}
+
+model PongalMenuItem {
+  id          String   @id @default(cuid())
+  eventId     String
+  companyId   String
+  name        String
+  description String?
+  category    String?
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  event        PongalEvent            @relation(fields: [eventId, companyId], references: [id, companyId], onDelete: Cascade)
+  outletItems  PongalOutletMenuItem[]
+  bookingItems PongalBookingItem[]
+
+  @@unique([id, eventId, companyId])
+  @@index([eventId, isActive, sortOrder])
+}
+
+model PongalOutletMenuItem {
+  id          String   @id @default(cuid())
+  eventId     String
+  companyId   String
+  outletId    String
+  menuItemId  String
+  price       Decimal? @db.Decimal(10, 2)
+  isAvailable Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  event    PongalEvent    @relation(fields: [eventId, companyId], references: [id, companyId], onDelete: Cascade)
+  outlet   Outlet         @relation(fields: [outletId, companyId], references: [id, companyId], onDelete: Cascade)
+  menuItem PongalMenuItem @relation(fields: [menuItemId, eventId, companyId], references: [id, eventId, companyId], onDelete: Cascade)
+
+  @@unique([eventId, outletId, menuItemId])
+  @@index([eventId, outletId, isAvailable])
+}
+
+model PongalSlot {
+  id               String   @id @default(cuid())
+  eventId          String
+  companyId        String
+  outletId         String
+  startsAt         DateTime
+  endsAt           DateTime
+  capacity         Int
+  reservedQuantity Int      @default(0)
+  isActive         Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  event    PongalEvent     @relation(fields: [eventId, companyId], references: [id, companyId], onDelete: Cascade)
+  outlet   Outlet          @relation(fields: [outletId, companyId], references: [id, companyId], onDelete: Cascade)
+  bookings PongalBooking[]
+
+  @@unique([id, eventId, companyId, outletId])
+  @@unique([eventId, outletId, startsAt])
+  @@index([outletId, startsAt, isActive])
+}
+
+model PongalBooking {
+  id                   String              @id @default(cuid())
+  eventId              String
+  companyId            String
+  outletId             String
+  slotId               String
+  reference            String
+  clientRequestId      String
+  customerName         String
+  customerPhone        String
+  status               PongalBookingStatus @default(PENDING_PAYMENT)
+  kitchenStatus        PongalKitchenStatus @default(NOT_QUEUED)
+  advancePaymentStatus PongalPaymentStatus @default(PENDING)
+  balancePaymentStatus PongalPaymentStatus @default(PENDING)
+  totalAmount          Decimal             @db.Decimal(10, 2)
+  advanceAmount        Decimal             @db.Decimal(10, 2)
+  balanceAmount        Decimal             @db.Decimal(10, 2)
+  reservationExpiresAt DateTime?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  event  PongalEvent         @relation(fields: [eventId, companyId], references: [id, companyId], onDelete: Restrict)
+  outlet Outlet              @relation(fields: [outletId, companyId], references: [id, companyId], onDelete: Restrict)
+  slot   PongalSlot          @relation(fields: [slotId, eventId, companyId, outletId], references: [id, eventId, companyId, outletId], onDelete: Restrict)
+  items  PongalBookingItem[]
+
+  @@unique([id, eventId, companyId])
+  @@unique([companyId, reference])
+  @@unique([eventId, outletId, clientRequestId])
+  @@index([companyId, outletId, status])
+  @@index([slotId, status])
+}
+
+model PongalBookingItem {
+  id         String   @id @default(cuid())
+  bookingId  String
+  eventId    String
+  companyId  String
+  menuItemId String
+  itemName   String
+  quantity   Int
+  unitPrice  Decimal  @db.Decimal(10, 2)
+  lineTotal  Decimal  @db.Decimal(10, 2)
+  createdAt  DateTime @default(now())
+
+  booking  PongalBooking  @relation(fields: [bookingId, eventId, companyId], references: [id, eventId, companyId], onDelete: Cascade)
+  menuItem PongalMenuItem @relation(fields: [menuItemId, eventId, companyId], references: [id, eventId, companyId], onDelete: Restrict)
+
+  @@index([bookingId])
 }

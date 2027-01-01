@@ -276,3 +276,52 @@ test("Previous business day sold-out item becomes orderable after reset", async 
     getBusinessDate().getTime()
   );
 });
+
+test("Daily limit prevents orders beyond the configured sales limit", async () => {
+  const beforeOrder = await prisma.outletMenuItem.findUniqueOrThrow({
+    where: { id: resetInventoryId }
+  });
+
+  assert.equal(beforeOrder.dailyLimit, 2);
+  assert.equal(beforeOrder.dailySold, 1);
+  assert.equal(beforeOrder.stockCount, 4);
+
+  // This order reaches the daily limit.
+  const order = await createOrder({
+    outletId,
+    items: [{
+      clientMenuItemId: resetClientMenuId,
+      quantity: 1
+    }]
+  }, user);
+
+  assert.ok(order.id);
+
+  const atLimit = await prisma.outletMenuItem.findUniqueOrThrow({
+    where: { id: resetInventoryId }
+  });
+
+  assert.equal(atLimit.dailySold, 2);
+  assert.equal(atLimit.stockCount, 3);
+  assert.equal(atLimit.isAvailable, false);
+
+  // An additional order must be rejected.
+  await assert.rejects(
+    createOrder({
+      outletId,
+      items: [{
+        clientMenuItemId: resetClientMenuId,
+        quantity: 1
+      }]
+    }, user)
+  );
+
+  const afterRejectedOrder =
+    await prisma.outletMenuItem.findUniqueOrThrow({
+      where: { id: resetInventoryId }
+    });
+
+  assert.equal(afterRejectedOrder.dailySold, 2);
+  assert.equal(afterRejectedOrder.stockCount, 3);
+  assert.equal(afterRejectedOrder.isAvailable, false);
+});

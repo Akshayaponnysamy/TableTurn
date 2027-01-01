@@ -154,6 +154,13 @@ export default function App({ session }: AppProps) {
   const canCreateOrders = staff.role !== "KITCHEN";
   const canUpdateOrders = ["OWNER", "ADMIN", "MANAGER", "KITCHEN"].includes(staff.role);
   const canEditMenu = ["OWNER", "ADMIN", "MANAGER"].includes(staff.role);
+  const canAccessPongal = [
+    "OWNER",
+    "ADMIN",
+    "MANAGER",
+    "KITCHEN",
+    "CASHIER",
+  ].includes(staff.role);
 
   const [page, setPage] = useState<Page>("Dashboard");
 
@@ -232,7 +239,7 @@ export default function App({ session }: AppProps) {
       (data.outlets ?? []).map((outlet) => ({
         id: outlet.id,
         name: outlet.name,
-        location: outlet.code || "â€”",
+        location: outlet.code || "—"
       })),
     [data.outlets]
   );
@@ -775,30 +782,39 @@ export default function App({ session }: AppProps) {
   }[] = [
     {
       heading: "OVERVIEW",
-      items: [{ name: "Dashboard", icon: "â–¦" }],
+      items: [{ name: "Dashboard", icon: "▦" }],
     },
     {
       heading: "OPERATIONS",
       items: [
-        { name: "New Order", icon: "ï¼‹" },
-        { name: "Orders", icon: "â–¤" },
-        { name: "Kitchen Display", icon: "â™¨" },
+        { name: "New Order", icon: "＋" },
+        { name: "Orders", icon: "▤" },
+        { name: "Kitchen Display", icon: "♨" },
       ],
     },
-    {
-      heading: "FESTIVAL MANAGEMENT",
-      items: [{ name: "Pongal Bookings", icon: "ðŸŒ¾" }],
-    },
+    ...(canAccessPongal
+      ? [
+          {
+            heading: "FESTIVAL MANAGEMENT",
+            items: [{ name: "Pongal Bookings" as Page, icon: "🌾" }],
+          },
+        ]
+      : []),
     {
       heading: "MANAGEMENT",
       items: [
-        { name: "Menu Management", icon: "â˜·" },
-        { name: "Reports", icon: "â–¥" },
+        { name: "Menu Management", icon: "⚒" },
+        { name: "Reports", icon: "▥" },
       ],
     },
   ];
-
   function navigate(nextPage: Page) {
+    if (nextPage === "Pongal Bookings" && !canAccessPongal) {
+      setPage("Dashboard");
+      setNotice("You do not have permission to access Pongal Bookings.");
+      return;
+    }
+
     setPage(nextPage);
     setNotice("");
   }
@@ -849,7 +865,7 @@ export default function App({ session }: AppProps) {
   }) {
     return (
       <div className="empty-state">
-        <div className="empty-state-icon">â–¤</div>
+        <div className="empty-state-icon">▤</div>
         <strong>{title}</strong>
         <p>{message}</p>
       </div>
@@ -887,25 +903,25 @@ export default function App({ session }: AppProps) {
             label="Today's Orders"
             value={String(todayOrders.length)}
             note="Orders received today"
-            icon="â–¤"
+icon="▤"
           />
           <StatCard
             label="Today's Sales"
             value={money(todaySales)}
             note="Total sales today"
-            icon="â‚¹"
+icon="₹"
           />
           <StatCard
             label="Pending Orders"
             value={String(pendingOrders.length)}
             note="Orders in progress"
-            icon="â—·"
+icon="◷"
           />
           <StatCard
             label="Active Menu Items"
             value={String(activeMenuCount)}
             note="Available menu items"
-            icon="â˜·"
+icon="◉"
           />
         </div>
 
@@ -987,52 +1003,54 @@ export default function App({ session }: AppProps) {
               className="quick-action"
               onClick={() => navigate("New Order")}
             >
-              <span className="quick-icon red">ï¼‹</span>
+<span className="quick-icon red">＋</span>
               <span>
                 <strong>New Order</strong>
                 <small>Create a customer order</small>
               </span>
-              <b>â€º</b>
+<b>›</b>
             </button>
 
             <button
               className="quick-action"
               onClick={() => navigate("Kitchen Display")}
             >
-              <span className="quick-icon orange">â™¨</span>
+<span className="quick-icon orange">♨</span>
               <span>
                 <strong>Kitchen Display</strong>
                 <small>Track kitchen preparation</small>
               </span>
-              <b>â€º</b>
+<b>›</b>
             </button>
 
             <button
               className="quick-action"
               onClick={() => navigate("Menu Management")}
             >
-              <span className="quick-icon blue">â˜·</span>
+<span className="quick-icon blue">⚙</span>
               <span>
                 <strong>Manage Menu</strong>
                 <small>Update prices and availability</small>
               </span>
-              <b>â€º</b>
+<b>›</b>
             </button>
 
-            <button
-              className="quick-action"
-              onClick={() => navigate("Pongal Bookings")}
-            >
-              <span className="quick-icon orange">ðŸŒ¾</span>
-              <span>
-                <strong>Pongal Special</strong>
-                <small>Manage festival bookings</small>
-              </span>
-              <b>â€º</b>
-            </button>
+            {canAccessPongal && (
+              <button
+                className="quick-action"
+                onClick={() => navigate("Pongal Bookings")}
+              >
+<span className="quick-icon orange">🌾</span>
+                <span>
+                  <strong>Pongal Special</strong>
+                  <small>Manage festival bookings</small>
+                </span>
+<b>›</b>
+              </button>
+            )}
 
             <div className="info-banner">
-              <span>â“˜</span>
+<span>ℹ</span>
               <div>
                 <strong>Centralized Branch Management</strong>
                 <p>
@@ -1091,7 +1109,7 @@ export default function App({ session }: AppProps) {
           <section className="menu-section">
             <div className="menu-toolbar">
               <div className="search-box">
-                <span>âŒ•</span>
+                <span>⌕</span>
                 <input
                   placeholder="Search menu items..."
                   value={search}
@@ -1099,7 +1117,7 @@ export default function App({ session }: AppProps) {
                 />
 
                 {search && (
-                  <button onClick={() => setSearch("")}>Ã—</button>
+                  <button onClick={() => setSearch("")}>×</button>
                 )}
               </div>
 
@@ -1170,7 +1188,7 @@ export default function App({ session }: AppProps) {
                                 : money(item.price)}
                             </strong>
                             <small>
-                              GST {item.gst || 0}% Â· {remaining(item)} left
+                              GST {item.gst || 0}% · {remaining(item)} left
                             </small>
                           </div>
 
@@ -1201,10 +1219,10 @@ export default function App({ session }: AppProps) {
               <div>
                 <h2>Current Order</h2>
                 <p>
-                  {getBranchName(selectedBranch)} Â· {itemCount} items
+                  {getBranchName(selectedBranch)} · {itemCount} items
                 </p>
               </div>
-              <span className="cart-icon">ðŸ›’</span>
+              <span className="cart-icon">🛒</span>
             </div>
 
             <label className="field-label">CUSTOMER NAME *</label>
@@ -1278,7 +1296,7 @@ export default function App({ session }: AppProps) {
             <div className="cart-items">
               {cart.length === 0 ? (
                 <div className="empty-cart">
-                  <div>ðŸ›’</div>
+                  <div>🛒</div>
                   <strong>Your cart is empty</strong>
                   <span>Add menu items to start an order.</span>
                 </div>
@@ -1288,7 +1306,7 @@ export default function App({ session }: AppProps) {
                     <div className="cart-line-info">
                       <strong>{item.name}</strong>
                       <span>
-                        {money(item.price)} Ã— {item.quantity}
+                        {money(item.price)} ×
                       </span>
                     </div>
 
@@ -1344,7 +1362,7 @@ export default function App({ session }: AppProps) {
             </button>
 
             <p className="cart-disclaimer">
-              Source: {orderSource} Â· Type: {channel}
+              Source: {orderSource} · Type: {channel}
             </p>
           </aside>
         </div>
@@ -1583,8 +1601,9 @@ export default function App({ session }: AppProps) {
                 <div className="ticket-items">
                   {order.items.map((item, index) => (
                     <div key={`${item.menuItemId}-${index}`}>
-                      <strong>{item.quantity} Ã—</strong>
-                      <span>{item.name}</span>
+                      <strong>{item.quantity} ×</strong>
+
+                  <span>{item.name}</span>
                     </div>
                   ))}
                 </div>
@@ -1652,7 +1671,7 @@ export default function App({ session }: AppProps) {
         ) : (
           <>
             <div className="info-banner">
-              <span>ⓘ</span>
+              <span>ℹ</span>
               <div>
                 <strong>Branch-specific menu management</strong>
                 <p>
@@ -1677,6 +1696,8 @@ export default function App({ session }: AppProps) {
                 token={token}
                 outletId={selectedBranch}
                 canEdit={canEditMenu}
+                inventory={data.byOutlet[selectedBranch]?.inventory ?? []}
+                onInventoryChanged={() => void data.refreshOutlet(selectedBranch)}
               />
             )}
           </>
@@ -1745,7 +1766,7 @@ export default function App({ session }: AppProps) {
             label="Total Orders"
             value={String(branchOrders.length)}
             note="Orders recorded"
-            icon="â–¤"
+            icon="▤"
           />
           <StatCard
             label="Total Sales"
@@ -1755,19 +1776,19 @@ export default function App({ session }: AppProps) {
                 .reduce((sum, order) => sum + order.total, 0)
             )}
             note="Excluding cancelled orders"
-            icon="â‚¹"
+            icon="₹"
           />
           <StatCard
             label="Completed Sales"
             value={money(completedSales)}
             note="Served orders only"
-            icon="âœ“"
+            icon="✓"
           />
           <StatCard
             label="Items Sold"
             value={String(totalItemsSold)}
             note="Total item quantities"
-            icon="â˜·"
+            icon="◉"
           />
         </div>
 
@@ -2063,7 +2084,8 @@ export default function App({ session }: AppProps) {
                     className="receipt-table-row"
                     key={`${item.menuItemId}-${index}`}
                   >
-                    <span>{item.name}</span>
+
+                  <span>{item.name}</span>
                     <span>{item.quantity}</span>
                     <span>{money(item.price * item.quantity)}</span>
                   </div>
@@ -2152,7 +2174,7 @@ export default function App({ session }: AppProps) {
                     <span>
                       {item.name}
                       <small>
-                        {money(item.price)} Â· GST {item.gst}%
+                        {money(item.price)} · GST {item.gst}%
                       </small>
                     </span>
                     <span>{item.quantity}</span>
@@ -2235,7 +2257,7 @@ export default function App({ session }: AppProps) {
                   >
                     <strong>{item.name}</strong>
                     <strong>{item.quantity}</strong>
-                    <span>â€”</span>
+                    <span>—</span>
                   </div>
                 ))}
 
@@ -2373,7 +2395,7 @@ export default function App({ session }: AppProps) {
               <strong>{staff.name}</strong>
               <span>{staff.role}</span>
             </div>
-            <span className="profile-menu">â€¢â€¢â€¢</span>
+            <span className="profile-menu">...</span>
           </div>
         </div>
       </aside>
@@ -2400,7 +2422,7 @@ export default function App({ session }: AppProps) {
         <div className="page-content">
           {data.error && (
             <div className="info-banner" role="alert">
-              <span>â“˜</span>
+              <span>ℹ</span>
               <div>
                 <strong>{data.error}</strong>
                 <p>
@@ -2419,7 +2441,9 @@ export default function App({ session }: AppProps) {
           {page === "Kitchen Display" && KitchenPage()}
           {page === "Menu Management" && MenuManagementPage()}
           {page === "Reports" && ReportsPage()}
-          {page === "Pongal Bookings" && <Pongal />}
+          {page === "Pongal Bookings" && (
+  <Pongal token={token} role={staff.role} />
+)}
         </div>
       </main>
 
@@ -2438,7 +2462,7 @@ export default function App({ session }: AppProps) {
                 className="close-button"
                 onClick={() => setShowCheckout(false)}
               >
-                Ã—
+                ×
               </button>
             </div>
 
@@ -2446,7 +2470,7 @@ export default function App({ session }: AppProps) {
               {cart.map((item) => (
                 <div key={item.clientMenuItemId}>
                   <span>
-                    {item.name} Ã— {item.quantity}
+                    {item.name} ×
                   </span>
                   <strong>{money(item.price * item.quantity)}</strong>
                 </div>
@@ -2520,7 +2544,7 @@ export default function App({ session }: AppProps) {
               fontSize: "17px",
             }}
           >
-            Ã—
+
           </button>
         </div>
       )}
