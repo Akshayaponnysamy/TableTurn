@@ -1,4 +1,4 @@
-import "dotenv/config";
+﻿import "dotenv/config";
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import request from "supertest";
@@ -85,34 +85,4 @@ test("Staff role permissions are enforced", () => {
   assert.equal(hasPermission(StaffRole.CAPTAIN, "staff:read"), false);
   assert.equal(hasPermission(StaffRole.KITCHEN, "staff:read"), false);
   assert.equal(hasPermission(StaffRole.CASHIER, "staff:read"), false);
-});
-
-test("Pongal staff permissions enforce role boundaries", () => {
-  // OWNER and ADMIN
-  assert.equal(hasPermission(StaffRole.OWNER, "pongal:configure"), true);
-  assert.equal(hasPermission(StaffRole.ADMIN, "pongal:configure"), true);
-  assert.equal(hasPermission(StaffRole.ADMIN, "pongal:payment:update"), true);
-
-  // MANAGER
-  assert.equal(hasPermission(StaffRole.MANAGER, "pongal:read"), true);
-  assert.equal(hasPermission(StaffRole.MANAGER, "pongal:configure"), true);
-  assert.equal(hasPermission(StaffRole.MANAGER, "pongal:payment:update"), true);
-  assert.equal(hasPermission(StaffRole.MANAGER, "pongal:kitchen:update"), true);
-
-  // CASHIER: can view and update payment status only.
-  assert.equal(hasPermission(StaffRole.CASHIER, "pongal:read"), true);
-  assert.equal(hasPermission(StaffRole.CASHIER, "pongal:payment:update"), true);
-  assert.equal(hasPermission(StaffRole.CASHIER, "pongal:configure"), false);
-  assert.equal(hasPermission(StaffRole.CASHIER, "pongal:kitchen:update"), false);
-
-  // KITCHEN: can view and update preparation only.
-  assert.equal(hasPermission(StaffRole.KITCHEN, "pongal:read"), true);
-  assert.equal(hasPermission(StaffRole.KITCHEN, "pongal:kitchen:update"), true);
-  assert.equal(hasPermission(StaffRole.KITCHEN, "pongal:payment:update"), false);
-  assert.equal(hasPermission(StaffRole.KITCHEN, "pongal:configure"), false);
-
-  // CAPTAIN: no Pongal management access.
-  assert.equal(hasPermission(StaffRole.CAPTAIN, "pongal:read"), false);
-  assert.equal(hasPermission(StaffRole.CAPTAIN, "pongal:configure"), false);
-  assert.equal(hasPermission(StaffRole.CAPTAIN, "pongal:payment:update"), false);
 });

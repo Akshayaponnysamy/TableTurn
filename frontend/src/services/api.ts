@@ -99,7 +99,7 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
 
 type RequestOptions = {
   token?: string;
-  method?: "GET" | "POST" | "PUT" | "PATCH";
+  method?: "GET" | "POST" | "PATCH";
   body?: unknown;
 };
 
@@ -162,28 +162,12 @@ export const updateInventory = (
   token: string,
   outletId: string,
   inventoryId: string,
-  changes: { stockCount?: number; dailyLimit?: number | null; isAvailable?: boolean; assignedStationId?: string | null }
+  changes: { isAvailable?: boolean }
 ) =>
   data<ApiInventory>(
     `/api/v1/inventory/outlet/${id(outletId)}/${id(inventoryId)}`,
     { token, method: "PATCH", body: changes }
   );
-
-export const assignMenuToOutlet = (
-  token: string,
-  input: {
-    outletId: string;
-    menuItemId: string;
-    stockCount: number;
-    dailyLimit?: number | null;
-    assignedStationId?: string | null;
-  }
-) =>
-  data<ApiInventory>("/api/v1/inventory/assign", {
-    token,
-    method: "POST",
-    body: input,
-  });
 
 export const updateMenuPrice = (token: string, menuItemId: string, price: number) =>
   data<ApiMenuItem>(`/api/v1/menu/${id(menuItemId)}`, {
@@ -213,7 +197,7 @@ export const getKitchenQueue = (token: string, outletId: string, stationId: stri
 export const createOrder = (
   token: string,
   outletId: string,
-  items: { clientMenuItemId: string; quantity: number }[],
+  items: { menuItemId: string; quantity: number }[],
   extra: {
     clientRequestId: string;
     customerName: string;
@@ -250,10 +234,7 @@ export const cancelOrder = (token: string, orderId: string) =>
   data<ApiOrder>(`/api/v1/orders/${id(orderId)}/cancel`, { token, method: "POST" });
 
 /* Client menu list, per outlet. Separate from the menu that orders are billed from. */
-export type ClientMenuPrice = {
-  price: string | number | null;
-  isAvailable: boolean;
-};
+export type ClientMenuPrice = { price: string | number | null; isAvailable: boolean };
 
 export type ClientMenuItem = {
   id: string;
@@ -263,12 +244,6 @@ export type ClientMenuItem = {
   category: string | null;
   gstRate: string | null;
   kitchenLabel: string | null;
-  timing: string | null;
-  comboItems: string | null;
-  dailyLimitText: string | null;
-  sourceActiveStatus: string | null;
-  isActive: boolean;
-  operationalMenuItemId: string | null;
   outletPrices: ClientMenuPrice[];
 };
 
@@ -287,317 +262,107 @@ export const updateClientMenuItem = (
     body: changes,
   });
 
-/* Pongal admin API */
-
-export type PongalAdminEvent = {
-  id: string;
-  companyId: string;
-  name: string;
-  slug: string;
-  eventDate: string;
+/* Pongal advance booking. Money fields are Prisma Decimals, sent as strings. */
+export type PongalSettings = {
+  collectionDates: string[];
   bookingOpenDate: string;
   bookingCloseDate: string;
-  isActive: boolean;
+  slots: string[];
+  outletIds: string[];
+  thaliPrice: string | number | null;
+  advancePercent: number | null;
+  slotLimit: number | null;
+  dailyLimit: number | null;
+  onlineBookingEnabled: boolean;
+  unpaidExpiryMinutes: number | null;
 };
 
-export type PongalAdminOutlet = {
+export type PongalBooking = {
   id: string;
-  name: string;
-  code: string;
-  pongalOutletItems: {
-    price: string | number | null;
-    isAvailable: boolean;
-    menuItem: {
-      id: string;
-      name: string;
-      isActive: boolean;
-    };
-  }[];
-  pongalSlots: {
-    id: string;
-    startsAt: string;
-    endsAt: string;
-    capacity: number;
-    reservedQuantity: number;
-    isActive: boolean;
-  }[];
-};
-
-export type PongalAdminOverview = {
-  event: PongalAdminEvent;
-  events: PongalAdminEvent[];
-  menuItems: PongalAdminMenuItem[];
-  outlets: PongalAdminOutlet[];
-};
-
-export type PongalAdminBooking = {
-  id: string;
-  eventId: string;
-  companyId: string;
   outletId: string;
-  slotId: string;
-  reference: string;
+  token: string;
   customerName: string;
-  customerPhone: string;
-  status: "PENDING_PAYMENT" | "CONFIRMED" | "CANCELLED" | "EXPIRED" | "COMPLETED";
-  kitchenStatus: "NOT_QUEUED" | "QUEUED" | "PREPARING" | "READY" | "COLLECTED" | "CANCELLED";
-  advancePaymentStatus: "PENDING" | "PAID" | "FAILED" | "REFUNDED";
-  balancePaymentStatus: "PENDING" | "PAID" | "FAILED" | "REFUNDED";
+  phone: string;
+  quantity: number;
+  collectionDate: string;
+  slot: string;
+  unitPrice: string | number;
   totalAmount: string | number;
   advanceAmount: string | number;
-  balanceAmount: string | number;
-  reservationExpiresAt: string | null;
+  advancePaidAt: string | null;
+  balancePaidAt: string | null;
+  status: "BOOKED" | "COLLECTED" | "CANCELLED" | "EXPIRED";
+  source: string;
   createdAt: string;
-  outlet: {
-    id: string;
-    name: string;
-    code: string;
-  };
-  slot: {
-    id: string;
-    startsAt: string;
-    endsAt: string;
-  };
-  items: {
-    id: string;
-    itemName: string;
+  outlet: { name: string };
+};
+
+export type PongalSummary = {
+  bookings: number;
+  thalis: number;
+  money: {
+    totalSales: string | number;
+    advanceReceived: string | number;
+    pendingBalance: string | number;
+  } | null;
+  slots: { date: string; slot: string; bookings: number; thalis: number }[];
+};
+
+export type PongalAvailability = {
+  date: string;
+  closedReason: string | null;
+  dayRemaining: number;
+  slots: { slot: string; booked: number; remaining: number }[];
+};
+
+const outletQuery = (outletId?: string) => (outletId ? `?outletId=${id(outletId)}` : "");
+
+export const getPongalSettings = (token: string) =>
+  data<PongalSettings>("/api/v1/pongal/settings", { token });
+
+export const savePongalSettings = (token: string, changes: Partial<PongalSettings>) =>
+  data<PongalSettings>("/api/v1/pongal/settings", { token, method: "PATCH", body: changes });
+
+export const getPongalAvailability = (token: string, outletId: string, date: string) =>
+  data<PongalAvailability>(
+    `/api/v1/pongal/availability?outletId=${id(outletId)}&date=${id(date)}`,
+    { token }
+  );
+
+export const getPongalSummary = (token: string, outletId?: string) =>
+  data<PongalSummary>(`/api/v1/pongal/summary${outletQuery(outletId)}`, { token });
+
+export const getPongalBookings = (token: string, outletId?: string) =>
+  data<PongalBooking[]>(`/api/v1/pongal/bookings${outletQuery(outletId)}`, { token });
+
+export const addPongalBooking = (
+  token: string,
+  booking: {
+    outletId: string;
+    customerName: string;
+    phone: string;
     quantity: number;
-    unitPrice: string | number;
-    lineTotal: string | number;
-  }[];
-};
+    date: string;
+    slot: string;
+    clientRequestId: string;
+  }
+) => data<PongalBooking>("/api/v1/pongal/bookings", { token, method: "POST", body: booking });
 
-export type PongalAdminKitchenReportRow = {
-  outletId: string;
-  outletName: string;
-  slotId: string;
-  startsAt: string;
-  endsAt: string;
-  bookingCount: number;
-  thaliQuantity: number;
-};
-
-export type PongalKitchenStatus =
-  | "QUEUED"
-  | "PREPARING"
-  | "READY"
-  | "COLLECTED";
-
-export type PongalAdminBookingMutation = Omit<PongalAdminBooking, "outlet" | "slot" | "items">;
-
-const pongalAdminQuery = (values: {
-  outletId?: string;
-  eventId?: string;
-}) => {
-  const params = new URLSearchParams();
-
-  if (values.outletId) params.set("outletId", values.outletId);
-  if (values.eventId) params.set("eventId", values.eventId);
-
-  const query = params.toString();
-  return query ? `?${query}` : "";
-};
-
-export const getPongalAdminOverview = (
-  token: string,
-  eventId?: string
-) =>
-  data<PongalAdminOverview>(
-    `/api/v1/pongal/admin/overview${pongalAdminQuery({ eventId })}`,
-    { token }
-  );
-
-export const getPongalAdminBookings = (
-  token: string,
-  outletId?: string,
-  eventId?: string
-) =>
-  data<PongalAdminBooking[]>(
-    `/api/v1/pongal/admin/bookings${pongalAdminQuery({ outletId, eventId })}`,
-    { token }
-  );
-
-export const getPongalAdminKitchenReport = (
-  token: string,
-  outletId?: string,
-  eventId?: string
-) =>
-  data<PongalAdminKitchenReportRow[]>(
-    `/api/v1/pongal/admin/kitchen-report${pongalAdminQuery({ outletId, eventId })}`,
-    { token }
-  );
-
-export const markPongalAdvancePaid = (token: string, bookingId: string) =>
-  data<PongalAdminBookingMutation>(
-    `/api/v1/pongal/admin/bookings/${id(bookingId)}/advance-payment`,
-    { token, method: "PATCH" }
-  );
-
-export const markPongalBalancePaid = (token: string, bookingId: string) =>
-  data<PongalAdminBookingMutation>(
-    `/api/v1/pongal/admin/bookings/${id(bookingId)}/balance-payment`,
-    { token, method: "PATCH" }
-  );
-
-export const updatePongalKitchenStatus = (
-  token: string,
-  bookingId: string,
-  status: PongalKitchenStatus
-) =>
-  data<PongalAdminBookingMutation>(
-    `/api/v1/pongal/admin/bookings/${id(bookingId)}/kitchen-status`,
-    { token, method: "PATCH", body: { status } }
-  );
-
-
-/* Pongal configuration API */
-
-export type PongalEventConfigInput = Partial<
-  Pick<PongalAdminEvent, "name" | "eventDate" | "bookingOpenDate" | "bookingCloseDate">
->;
-
-export type PongalMenuItemCreateInput = {
-  name: string;
-  description?: string | null;
-  category?: string | null;
-  sortOrder?: number;
-};
-
-export type PongalMenuItemUpdateInput = Partial<
-  PongalMenuItemCreateInput & { isActive: boolean }
->;
-
-export type PongalAdminMenuItem = {
-  id: string;
-  eventId: string;
-  companyId: string;
-  name: string;
-  description: string | null;
-  category: string | null;
-  sortOrder: number;
-  isActive: boolean;
-};
-
-export type PongalOutletMenuItemConfigInput = {
-  price?: number | string | null;
-  isAvailable?: boolean;
-};
-
-export type PongalAdminSlot = {
-  id: string;
-  eventId: string;
-  companyId: string;
-  outletId: string;
-  startsAt: string;
-  endsAt: string;
-  capacity: number;
-  reservedQuantity: number;
-  isActive: boolean;
-};
-
-export type PongalSlotCreateInput = {
-  startsAt: string;
-  endsAt: string;
-  capacity: number;
-  isActive?: boolean;
-};
-
-export type PongalSlotUpdateInput = Partial<PongalSlotCreateInput>;
-
-export type PongalEventCreateInput = {
-  name: string;
-  slug: string;
-  eventDate: string;
-  bookingOpenDate: string;
-  bookingCloseDate: string;
-};
-
-export const createPongalAdminEvent = (
-  token: string,
-  input: PongalEventCreateInput
-) =>
-  data<PongalAdminEvent>("/api/v1/pongal/admin/events", {
-    token,
-    method: "POST",
-    body: input
-  });
-
-export const updatePongalEventConfig = (
-  token: string,
-  changes: PongalEventConfigInput,
-  eventId?: string
-) =>
-  data<PongalAdminEvent>(`/api/v1/pongal/admin/event${pongalAdminQuery({ eventId })}`, {
+export const payPongalBooking = (token: string, bookingId: string, type: "advance" | "balance") =>
+  data<PongalBooking>(`/api/v1/pongal/bookings/${id(bookingId)}/payment`, {
     token,
     method: "PATCH",
-    body: changes
+    body: { type },
   });
 
-export const createPongalAdminMenuItem = (
-  token: string,
-  input: PongalMenuItemCreateInput,
-  eventId?: string
-) =>
-  data<PongalAdminMenuItem>(`/api/v1/pongal/admin/menu-items${pongalAdminQuery({ eventId })}`, {
+export const collectPongalBooking = (token: string, bookingId: string) =>
+  data<PongalBooking>(`/api/v1/pongal/bookings/${id(bookingId)}/collected`, {
     token,
     method: "POST",
-    body: input
   });
 
-export const updatePongalAdminMenuItem = (
-  token: string,
-  menuItemId: string,
-  changes: PongalMenuItemUpdateInput,
-  eventId?: string
-) =>
-  data<PongalAdminMenuItem>(
-    `/api/v1/pongal/admin/menu-items/${id(menuItemId)}${pongalAdminQuery({ eventId })}`,
-    {
-      token,
-      method: "PATCH",
-      body: changes
-    }
-  );
-
-export const configurePongalOutletMenuItem = (
-  token: string,
-  outletId: string,
-  menuItemId: string,
-  changes: PongalOutletMenuItemConfigInput,
-  eventId?: string
-) =>
-  data<PongalAdminOutlet["pongalOutletItems"][number]>(
-    `/api/v1/pongal/admin/outlets/${id(outletId)}/menu-items/${id(menuItemId)}${pongalAdminQuery({ eventId })}`,
-    {
-      token,
-      method: "PUT",
-      body: changes
-    }
-  );
-
-export const createPongalAdminSlot = (
-  token: string,
-  outletId: string,
-  input: PongalSlotCreateInput,
-  eventId?: string
-) =>
-  data<PongalAdminSlot>(
-    `/api/v1/pongal/admin/outlets/${id(outletId)}/slots${pongalAdminQuery({ eventId })}`,
-    {
-      token,
-      method: "POST",
-      body: input
-    }
-  );
-
-export const updatePongalAdminSlot = (
-  token: string,
-  slotId: string,
-  changes: PongalSlotUpdateInput,
-  eventId?: string
-) =>
-  data<PongalAdminSlot>(`/api/v1/pongal/admin/slots/${id(slotId)}${pongalAdminQuery({ eventId })}`, {
+export const cancelPongalBooking = (token: string, bookingId: string) =>
+  data<PongalBooking>(`/api/v1/pongal/bookings/${id(bookingId)}/cancel`, {
     token,
-    method: "PATCH",
-    body: changes
+    method: "POST",
   });

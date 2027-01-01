@@ -7,7 +7,6 @@ interface SocketUser {
   id: string;
   companyId: string;
   outletId: string | null;
-  role: string;
   expiresAt?: number;
 }
 
@@ -65,8 +64,7 @@ export function initializeSocket(httpServer: HttpServer): Server {
         select: {
           id: true,
           companyId: true,
-          outletId: true,
-          role: true
+          outletId: true
         }
       });
 
@@ -78,7 +76,6 @@ export function initializeSocket(httpServer: HttpServer): Server {
         id: staff.id,
         companyId: staff.companyId,
         outletId: staff.outletId,
-        role: staff.role,
         expiresAt: decoded.exp ? decoded.exp * 1000 : undefined
       };
 
@@ -96,8 +93,6 @@ export function initializeSocket(httpServer: HttpServer): Server {
       return;
     }
 
-    // Keep each socket subscribed to only its currently selected station.
-    let activeStationId: string | null = null;
     // Drop the connection when the login token expires.
     if (user.expiresAt) {
       const timer = setTimeout(
@@ -110,26 +105,14 @@ export function initializeSocket(httpServer: HttpServer): Server {
     socket.on("outlet:join", async (payload, callback) => {
       const requestedOutletId = payload?.outletId;
 
-      const requestedOutlet =
-        typeof requestedOutletId === "string"
-          ? await prisma.outlet.findFirst({
-              where: {
-                id: requestedOutletId,
-                companyId: user.companyId,
-                isActive: true
-              },
-              select: { id: true }
-            }).catch(() => null)
-          : null;
-
       const allowed =
-        Boolean(requestedOutlet) &&
-        (
-          user.role === "OWNER" ||
-          user.role === "ADMIN" ||
-          !user.outletId ||
-          requestedOutletId === user.outletId
-        );
+        typeof requestedOutletId === "string" &&
+        (user.outletId
+          ? requestedOutletId === user.outletId
+          : Boolean(await prisma.outlet.findFirst({
+              where: { id: requestedOutletId, companyId: user.companyId, isActive: true },
+              select: { id: true }
+            }).catch(() => null)));
 
       if (!allowed) {
         callback?.({
@@ -163,7 +146,7 @@ export function initializeSocket(httpServer: HttpServer): Server {
           where: {
             id: stationId,
             companyId: user.companyId,
-            ...(!(user.role === "OWNER" || user.role === "ADMIN") && user.outletId && { outletId: user.outletId }),
+            ...(user.outletId && { outletId: user.outletId }),
             isActive: true
           },
           select: {
@@ -179,12 +162,7 @@ export function initializeSocket(httpServer: HttpServer): Server {
           return;
         }
 
-        if (activeStationId && activeStationId !== station.id) {
-          await socket.leave(`station:${activeStationId}`);
-        }
-
         await socket.join(`station:${station.id}`);
-        activeStationId = station.id;
 
         callback?.({
           success: true,
@@ -205,7 +183,7 @@ export function initializeSocket(httpServer: HttpServer): Server {
             where: {
               id: stationId,
               companyId: user.companyId,
-              ...(!(user.role === "OWNER" || user.role === "ADMIN") && user.outletId && { outletId: user.outletId }),
+              ...(user.outletId && { outletId: user.outletId }),
               isActive: true
             },
             select: { id: true, name: true }
@@ -217,25 +195,17 @@ export function initializeSocket(httpServer: HttpServer): Server {
         return;
       }
 
-      if (activeStationId && activeStationId !== station.id) {
-        await socket.leave(`station:${activeStationId}`);
-      }
-
       await socket.join(`station:${station.id}`);
-      activeStationId = station.id;
       socket.emit("station-joined", { stationId: station.id, stationName: station.name });
     });
 
     // Outlet staff join their outlet; company-level staff join every outlet.
-    const outletIds =
-      user.role === "OWNER" ||
-      user.role === "ADMIN" ||
-      !user.outletId
-        ? (await prisma.outlet.findMany({
-            where: { companyId: user.companyId, isActive: true },
-            select: { id: true }
-          }).catch(() => [])).map(outlet => outlet.id)
-        : [user.outletId];
+    const outletIds = user.outletId
+      ? [user.outletId]
+      : (await prisma.outlet.findMany({
+          where: { companyId: user.companyId, isActive: true },
+          select: { id: true }
+        }).catch(() => [])).map(outlet => outlet.id);
 
     await socket.join(outletIds.map(id => `outlet:${id}`));
 

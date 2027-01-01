@@ -545,3 +545,10 @@ tbody tr:last-child td { border-bottom: 0; }
   font-weight: 600;
   margin: 5px 0 10px;
 }
+/* Desktop: a long cart scrolls inside its own panel. */
+@media (min-width: 1051px) {
+  .cart-panel {
+    max-height: calc(100vh - 106px);
+    overflow-y: auto;
+  }
+}

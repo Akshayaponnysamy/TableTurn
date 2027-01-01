@@ -80,10 +80,17 @@ export async function deductStock(
       "id" = ${outletMenuItemId}
       AND "stockCount" >= ${quantity}
       AND "businessDate" <= ${businessDate}::date
+      -- An item switched off today stays sold out. A new business day resets it.
+      AND ("businessDate" < ${businessDate}::date OR "isAvailable")
+      -- On a new business day nothing has been sold yet, but the limit still applies.
       AND (
-        "businessDate" < ${businessDate}::date
-        OR "dailyLimit" IS NULL
-        OR "dailySold" + ${quantity} <= "dailyLimit"
+        "dailyLimit" IS NULL
+        OR (
+          CASE
+            WHEN "businessDate" < ${businessDate}::date THEN 0
+            ELSE "dailySold"
+          END
+        ) + ${quantity} <= "dailyLimit"
       )
 
     RETURNING "id"

@@ -1,6 +1,7 @@
 ﻿import { Router } from "express";
 import {
   createOrderController,
+  getOrderController,
   getOutletOrdersController,
   getKitchenQueueController,
   updateOrderStatusController,
@@ -32,6 +33,13 @@ router.get(
   "/outlet/:outletId",
   authorize("order:read"),
   getOutletOrdersController
+);
+
+// Order details
+router.get(
+  "/:orderId",
+  authorize("order:read"),
+  getOrderController
 );
 
 // Order status lifecycle
