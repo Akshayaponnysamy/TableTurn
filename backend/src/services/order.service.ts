@@ -43,6 +43,21 @@ export class OrderValidationError extends Error {
 const MAX_TRANSACTION_ATTEMPTS = 8;
 
 /**
+ * True when the database aborted the transaction because another one touched the
+ * same rows. Prisma reports this as P2034, but for raw SQL (the stock update) as
+ * P2010 with the PostgreSQL code: serialization failure or deadlock.
+ */
+function isTransactionConflict(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  if (error.code === "P2034") return true;
+
+  return (
+    error.code === "P2010" &&
+    ["40001", "40P01"].includes(String(error.meta?.code))
+  );
+}
+
+/**
  * Orders of one outlet compete for the same stock rows, so this instance runs
  * them one at a time. Serializable transactions still protect the database
  * when several instances are running.
@@ -108,6 +123,12 @@ async function createOrderInTransaction(
     quantities.set(item.clientMenuItemId, totalQuantity);
   }
 
+  // Lock stock rows in the same order for every basket, so that two orders with
+  // the same items cannot deadlock.
+  const sorted = [...quantities].sort(([a], [b]) => a.localeCompare(b));
+  quantities.clear();
+  for (const [key, value] of sorted) quantities.set(key, value);
+
   for (
     let attempt = 1;
     attempt <= MAX_TRANSACTION_ATTEMPTS;
@@ -137,6 +158,7 @@ async function createOrderInTransaction(
           }[] = [];
 
           let totalAmount = new Prisma.Decimal(0);
+          let gst = new Prisma.Decimal(0);
 
           for (const [clientMenuItemId, quantity] of quantities) {
             const clientMenuItem =
@@ -223,9 +245,14 @@ async function createOrderInTransaction(
               branchPrice.price.toString()
             );
 
-            totalAmount = totalAmount.add(
-              unitPrice.mul(quantity)
-            );
+            const lineTotal = unitPrice.mul(quantity);
+            totalAmount = totalAmount.add(lineTotal);
+
+            // Same rule as the till: the item's GST rate is added on top of the price.
+            const rate = Number(String(clientMenuItem.gstRate ?? "").replace("%", "").trim());
+            if (Number.isFinite(rate) && rate > 0) {
+              gst = gst.add(lineTotal.mul(rate).div(100));
+            }
 
             orderItems.push({
               menuItemId:
@@ -245,6 +272,7 @@ async function createOrderInTransaction(
               ...input.details,
               status: "PENDING",
               totalAmount,
+              gstAmount: gst.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP),
               items: {
                 create: orderItems
               }
@@ -265,12 +293,8 @@ async function createOrderInTransaction(
         }
       );
     } catch (error) {
-      const isSerializationConflict =
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2034";
-
       if (
-        isSerializationConflict &&
+        isTransactionConflict(error) &&
         attempt < MAX_TRANSACTION_ATTEMPTS
       ) {
         // Short random back-off so competing tills do not collide again.

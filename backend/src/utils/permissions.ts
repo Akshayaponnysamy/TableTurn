@@ -36,7 +36,7 @@ export const rolePermissions: Record<StaffRole, string[]> = {
   ],
 
   KITCHEN: [
-    "station:read", "order:read", "order:update",
+    "station:read", "menu:read", "order:read", "order:update",
     "pongal:read",
     "pongal:kitchen:update"
   ],

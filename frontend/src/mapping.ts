@@ -51,6 +51,7 @@ export type Order = {
   total: number;
   payment: string;
   status: OrderStatus;
+  paidOnline: boolean;
   channel: OrderType | "—";
   source: OrderSource | "—";
   createdAt: string;
@@ -157,10 +158,10 @@ export function toOrders(
     }));
 
     const subtotal = Number(order.totalAmount);
-    const gstAmount = items.reduce(
-      (sum, item) => sum + (item.price * item.quantity * item.gst) / 100,
-      0
-    );
+    // The server's figure wins; orders from before it stored GST are worked out here.
+    const gstAmount = Number(order.gstAmount) > 0
+      ? Number(order.gstAmount)
+      : items.reduce((sum, item) => sum + (item.price * item.quantity * item.gst) / 100, 0);
     const extra = details[order.id];
 
     return {
@@ -171,6 +172,7 @@ export function toOrders(
       customer: order.customerName ?? extra?.customer ?? "—",
       phone: order.customerPhone ?? extra?.phone ?? "",
       payment: order.paymentMode ?? extra?.payment ?? "—",
+      paidOnline: order.paymentStatus === "PAID",
       source: (order.source as OrderSource) ?? extra?.source ?? "—",
       channel: (order.orderType as OrderType) ?? extra?.channel ?? "—",
       items,

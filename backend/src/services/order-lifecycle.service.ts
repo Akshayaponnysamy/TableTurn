@@ -147,10 +147,21 @@ export async function cancelOrderSafely(
         return { kind: "CONFLICT" };
       }
 
+      // Money already taken for this order: flag it. Refunds follow the client's policy, by hand.
+      await tx.payment.updateMany({
+        where: { orderId: order.id, status: "PAID" },
+        data: { needsRefund: true }
+      });
+
       const today = getBusinessDate();
       const orderDate = getBusinessDate(order.createdAt);
 
-      for (const item of order.items) {
+      // Same locking order as order creation.
+      const items = [...order.items].sort((a, b) =>
+        a.menuItemId.localeCompare(b.menuItemId)
+      );
+
+      for (const item of items) {
         const inventory = await tx.outletMenuItem.findUnique({
           where: { id: item.outletMenuItemId }
         });

@@ -8,14 +8,7 @@ import {
   type ClientMenuItem,
 } from "./services/api";
 
-type Props = {
-  token: string;
-  outletId: string;
-  canEdit: boolean;
-  inventory: ApiInventory[];
-  onInventoryChanged: () => void;
-  onClientMenuChanged: () => void;
-};
+type Props = { token: string; outletId: string; canEdit: boolean; inventory: ApiInventory[]; onInventoryChanged: () => void };
 
 type StockDraft = {
   stockCount: string;
@@ -23,14 +16,7 @@ type StockDraft = {
 };
 
 /** Client menu prices and operational inventory for one outlet. */
-export default function ClientMenu({
-  token,
-  outletId,
-  canEdit,
-  inventory,
-  onInventoryChanged,
-  onClientMenuChanged,
-}: Props) {
+export default function ClientMenu({ token, outletId, canEdit, inventory, onInventoryChanged }: Props) {
   const [items, setItems] = useState<ClientMenuItem[] | null>(null);
   const [stockDrafts, setStockDrafts] = useState<Record<string, StockDraft>>({});
   const [search, setSearch] = useState("");
@@ -77,7 +63,6 @@ export default function ClientMenu({
       setItems((list) =>
         (list ?? []).map((row) => (row.id === item.id ? { ...row, outletPrices: [saved] } : row))
       );
-        onClientMenuChanged();
       setMessage(`${item.name} updated.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to save.");

@@ -80,6 +80,7 @@ export async function getPongalAdminOverview(
       eventDate: true,
       bookingOpenDate: true,
       bookingCloseDate: true,
+      dailyLimit: true,
       isActive: true
     },
     orderBy: [
@@ -231,6 +232,9 @@ export async function getPongalAdminBookings(
           unitPrice: true,
           lineTotal: true
         }
+      },
+      payments: {
+        select: { id: true, purpose: true, status: true, needsRefund: true, razorpayPaymentId: true }
       }
     },
     orderBy: {
@@ -514,6 +518,52 @@ export async function updatePongalKitchenStatus(
 
     return tx.pongalBooking.findUniqueOrThrow({
       where: { id: booking.id }
+    });
+  });
+}
+
+
+/** Cancels a booking and frees its places. Money already taken is flagged, never refunded here. */
+export async function cancelPongalBooking(user: AdminUser, bookingId: string) {
+  const allowedOutletId = getAllowedOutletId(user);
+
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "PongalBooking" WHERE "id" = ${bookingId} FOR UPDATE`;
+    const booking = await tx.pongalBooking.findFirst({
+      where: {
+        id: bookingId,
+        companyId: user.companyId,
+        ...(allowedOutletId ? { outletId: allowedOutletId } : {})
+      },
+      include: { items: { select: { quantity: true } } }
+    });
+
+    if (!booking) {
+      throw new PongalAdminError("Booking not found", 404);
+    }
+    if (booking.status === "CANCELLED") {
+      return tx.pongalBooking.findUniqueOrThrow({ where: { id: booking.id } });
+    }
+    if (booking.status === "COMPLETED" || booking.kitchenStatus === "COLLECTED") {
+      throw new PongalAdminError("A collected booking cannot be cancelled", 409);
+    }
+
+    // An expired booking has already given its places back.
+    if (booking.status !== "EXPIRED") {
+      await tx.pongalSlot.update({
+        where: { id: booking.slotId },
+        data: { reservedQuantity: { decrement: booking.items.reduce((sum, item) => sum + item.quantity, 0) } }
+      });
+    }
+
+    await tx.payment.updateMany({
+      where: { pongalBookingId: booking.id, status: "PAID" },
+      data: { needsRefund: true }
+    });
+
+    return tx.pongalBooking.update({
+      where: { id: booking.id },
+      data: { status: "CANCELLED", kitchenStatus: "NOT_QUEUED" }
     });
   });
 }

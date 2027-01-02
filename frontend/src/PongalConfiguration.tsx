@@ -46,6 +46,7 @@ export default function PongalConfiguration({
   const [newBookingCloseDate, setNewBookingCloseDate] = useState("2027-01-14");
 
   const [eventName, setEventName] = useState(overview.event.name);
+  const [dailyLimit, setDailyLimit] = useState(String(overview.event.dailyLimit ?? ""));
   const [eventDate, setEventDate] = useState(dateField(overview.event.eventDate));
   const [bookingOpenDate, setBookingOpenDate] = useState(
     dateField(overview.event.bookingOpenDate),
@@ -74,6 +75,7 @@ export default function PongalConfiguration({
     setEventDate(dateField(overview.event.eventDate));
     setBookingOpenDate(dateField(overview.event.bookingOpenDate));
     setBookingCloseDate(dateField(overview.event.bookingCloseDate));
+    setDailyLimit(String(overview.event.dailyLimit ?? ""));
     setOutletId((current) =>
       overview.outlets.some((outlet) => outlet.id === current)
         ? current
@@ -85,6 +87,7 @@ export default function PongalConfiguration({
     overview.event.eventDate,
     overview.event.bookingOpenDate,
     overview.event.bookingCloseDate,
+    overview.event.dailyLimit,
     overview.outlets,
   ]);
 
@@ -162,6 +165,7 @@ export default function PongalConfiguration({
         eventDate,
         bookingOpenDate,
         bookingCloseDate,
+        dailyLimit,
       }, eventId);
       await finishSave("Pongal event settings saved.");
     } catch (error) {
@@ -396,6 +400,10 @@ export default function PongalConfiguration({
           <label>
             Booking closes
             <input type="date" value={bookingCloseDate} onChange={(event) => setBookingCloseDate(event.target.value)} />
+          </label>
+          <label>
+            Daily limit per outlet (empty = no limit)
+            <input type="number" min="1" value={dailyLimit} onChange={(event) => setDailyLimit(event.target.value)} />
           </label>
           <button className="pongal-primary-button" disabled={saving} onClick={() => void saveEvent()}>
             Save Event Settings

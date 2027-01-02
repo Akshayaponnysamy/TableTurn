@@ -187,6 +187,7 @@ export async function updatePongalEvent(
     eventDate?: unknown;
     bookingOpenDate?: unknown;
     bookingCloseDate?: unknown;
+    dailyLimit?: unknown;
   },
   eventId?: string
 ) {
@@ -252,7 +253,8 @@ export async function updatePongalEvent(
     input.name === undefined &&
     input.eventDate === undefined &&
     input.bookingOpenDate === undefined &&
-    input.bookingCloseDate === undefined
+    input.bookingCloseDate === undefined &&
+    input.dailyLimit === undefined
   ) {
     throw new PongalConfigError("No event changes were provided");
   }
@@ -263,9 +265,21 @@ export async function updatePongalEvent(
       name,
       eventDate,
       bookingOpenDate,
-      bookingCloseDate
+      bookingCloseDate,
+      dailyLimit: optionalDailyLimit(input.dailyLimit)
     }
   });
+}
+
+/** undefined keeps the saved value; empty removes the limit. */
+function optionalDailyLimit(value: unknown): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  const limit = Number(value);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100000) {
+    throw new PongalConfigError("Daily limit must be a whole number of 1 or more, or empty");
+  }
+  return limit;
 }
 
 
@@ -672,6 +686,7 @@ export async function createPongalEvent(
     eventDate?: unknown;
     bookingOpenDate?: unknown;
     bookingCloseDate?: unknown;
+    dailyLimit?: unknown;
   }
 ) {
   if (!canAccessAnyOutlet(user.role)) {
@@ -726,6 +741,7 @@ export async function createPongalEvent(
         eventDate,
         bookingOpenDate,
         bookingCloseDate,
+        dailyLimit: optionalDailyLimit(input.dailyLimit),
         isActive: true
       }
     });

@@ -1,4 +1,5 @@
 
+import { linkClientMenu } from "../services/client-menu-link.service";
 import { Request, Response } from "express";
 import { Prisma } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
@@ -33,14 +34,18 @@ export async function createMenuItem(req: Request, res: Response) {
       });
     }
 
-    const item = await prisma.menuItem.create({
-      data: {
-        companyId: req.user!.companyId,
-        name: name.trim(),
-        description: typeof description === "string" ? description.trim() : null,
-        category: typeof category === "string" ? category.trim() : null,
-        price: new Prisma.Decimal(price)
-      }
+    const item = await prisma.$transaction(async tx => {
+      const created = await tx.menuItem.create({
+        data: {
+          companyId: req.user!.companyId,
+          name: name.trim(),
+          description: typeof description === "string" ? description.trim() : null,
+          category: typeof category === "string" ? category.trim() : null,
+          price: new Prisma.Decimal(price)
+        }
+      });
+      await linkClientMenu(tx, req.user!.companyId, created.id);
+      return created;
     });
 
     return res.status(201).json({

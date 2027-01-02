@@ -1,4 +1,5 @@
 import { apiRequest } from "./api";
+import type { CheckoutProof, CheckoutStart, PaymentResult } from "./razorpay";
 
 export type PongalEvent = {
   id: string;
@@ -47,6 +48,7 @@ export type PongalBooking = {
   reference: string;
   status: "PENDING_PAYMENT" | "CONFIRMED" | "CANCELLED" | "EXPIRED" | "COMPLETED";
   advancePaymentStatus: "PENDING" | "PAID" | "FAILED" | "REFUNDED";
+  balancePaymentStatus?: "PENDING" | "PAID" | "FAILED" | "REFUNDED";
   totalAmount: string | number;
   advanceAmount: string | number;
   balanceAmount: string | number;
@@ -115,3 +117,31 @@ export async function createPongalBooking(
 
   return response;
 }
+
+/* Online payment. The clientRequestId from this browser proves the booking is the customer's. */
+
+const post = async <T,>(url: string, body: unknown) =>
+  (await apiRequest<Envelope<T>>(url, { method: "POST", body })).data;
+
+export const getPongalPaymentConfig = async (slug: string) =>
+  (await apiRequest<Envelope<{ enabled: boolean }>>(`${path(slug)}/payment-config`)).data;
+
+const bookingPath = (slug: string, bookingId: string) =>
+  `${path(slug)}/bookings/${encodeURIComponent(bookingId)}`;
+
+export const getBookingStatus = (slug: string, bookingId: string, clientRequestId: string) =>
+  post<PongalBooking>(`${bookingPath(slug, bookingId)}/status`, { clientRequestId });
+
+export const startBookingPayment = (
+  slug: string,
+  bookingId: string,
+  clientRequestId: string,
+  purpose: "advance" | "balance"
+) => post<CheckoutStart>(`${bookingPath(slug, bookingId)}/payment`, { clientRequestId, purpose });
+
+export const verifyBookingPayment = (
+  slug: string,
+  bookingId: string,
+  clientRequestId: string,
+  proof: CheckoutProof
+) => post<PaymentResult>(`${bookingPath(slug, bookingId)}/payment/verify`, { clientRequestId, ...proof });

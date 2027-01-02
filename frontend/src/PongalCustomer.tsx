@@ -1,3 +1,10 @@
+import { openCheckout } from "./services/razorpay";
+import {
+  getBookingStatus,
+  getPongalPaymentConfig,
+  startBookingPayment,
+  verifyBookingPayment,
+} from "./services/pongal-public";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "./services/api";
 import {
@@ -68,6 +75,75 @@ export default function PongalCustomer({ slug }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const requestIdRef = useRef("");
+  // Kept apart from requestIdRef, which the form clears when the outlet or cart changes.
+  const bookingKeyRef = useRef("");
+  const [canPayOnline, setCanPayOnline] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [payMessage, setPayMessage] = useState("");
+  const savedKey = `pongal_booking_${slug}`;
+
+  // After a reload, bring back this browser's booking and its latest status.
+  useEffect(() => {
+    let cancelled = false;
+    getPongalPaymentConfig(slug)
+      .then((config) => !cancelled && setCanPayOnline(config.enabled))
+      .catch(() => {});
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(savedKey) || "null");
+      if (saved?.id && saved?.clientRequestId) {
+        bookingKeyRef.current = saved.clientRequestId;
+        getBookingStatus(slug, saved.id, saved.clientRequestId)
+          .then((found) => !cancelled && setBooking(found))
+          .catch(() => {});
+      }
+    } catch {
+      // Storage can be blocked; booking still works without it.
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, savedKey]);
+
+  async function payNow(purpose: "advance" | "balance") {
+    if (!booking || paying) return;
+    const clientRequestId = bookingKeyRef.current;
+    setPaying(true);
+    setPayMessage("");
+    try {
+      const start = await startBookingPayment(slug, booking.id, clientRequestId, purpose);
+      const proof = await openCheckout(start, {
+        description: `Pongal booking ${booking.reference}`,
+        name: customerName,
+        phone: customerPhone,
+      });
+      const result = await verifyBookingPayment(slug, booking.id, clientRequestId, proof);
+      setPayMessage(
+        result.needsRefund
+          ? "We received the money but could not apply it to this booking. Please contact the outlet with your reference."
+          : "Payment received and verified."
+      );
+    } catch (err) {
+      setPayMessage(err instanceof Error ? err.message : "Payment did not complete.");
+    }
+    try {
+      setBooking(await getBookingStatus(slug, booking.id, clientRequestId));
+    } catch {
+      // The old status stays on screen.
+    }
+    setPaying(false);
+  }
+
+  function newBooking() {
+    try {
+      sessionStorage.removeItem(savedKey);
+    } catch {
+      // Nothing was saved.
+    }
+    requestIdRef.current = "";
+    setPayMessage("");
+    setQuantities({});
+    setBooking(null);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -223,6 +299,15 @@ export default function PongalCustomer({ slug }: Props) {
       });
 
       setBooking(result.data);
+      bookingKeyRef.current = requestIdRef.current;
+      try {
+        sessionStorage.setItem(
+          savedKey,
+          JSON.stringify({ id: result.data.id, clientRequestId: requestIdRef.current })
+        );
+      } catch {
+        // Only reload recovery is lost.
+      }
     } catch (err) {
       setError(
         err instanceof ApiError
@@ -284,7 +369,34 @@ export default function PongalCustomer({ slug }: Props) {
 
           <div className="pc-payment-status">
             <strong>Advance payment: {booking.advancePaymentStatus.replaceAll("_", " ")}</strong>
-            <p>Your booking is not confirmed as paid. Payment instructions will be provided when an approved payment method is available.</p>
+            {booking.advancePaymentStatus !== "PAID" ? (
+              <p>
+                {booking.status !== "PENDING_PAYMENT"
+                  ? "This booking can no longer be paid."
+                  : canPayOnline
+                    ? "Pay the advance to confirm your booking."
+                    : "Your booking is not confirmed as paid. Please pay the advance at the outlet."}
+              </p>
+            ) : (
+              <p>
+                {booking.balancePaymentStatus === "PAID"
+                  ? "Fully paid."
+                  : "Advance received. The balance can be paid online or at the outlet."}
+              </p>
+            )}
+            {canPayOnline && booking.status === "PENDING_PAYMENT" && (
+              <button type="button" className="pc-choice" disabled={paying} onClick={() => void payNow("advance")}>
+                <strong>{paying ? "Please wait..." : `Pay advance ${money(booking.advanceAmount)}`}</strong>
+                <span>Razorpay test mode</span>
+              </button>
+            )}
+            {canPayOnline && booking.status === "CONFIRMED" && booking.balancePaymentStatus !== "PAID" && (
+              <button type="button" className="pc-choice" disabled={paying} onClick={() => void payNow("balance")}>
+                <strong>{paying ? "Please wait..." : `Pay balance ${money(booking.balanceAmount)}`}</strong>
+                <span>Razorpay test mode</span>
+              </button>
+            )}
+            {payMessage && <p role="status">{payMessage}</p>}
           </div>
 
           <div className="pc-summary-row">
@@ -308,7 +420,7 @@ export default function PongalCustomer({ slug }: Props) {
             </div>
           ))}
 
-          {booking.reservationExpiresAt && (
+          {booking.status === "PENDING_PAYMENT" && booking.reservationExpiresAt && (
             <>
               <p className="pc-expiry">
                 Reservation expiry: {new Date(booking.reservationExpiresAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}
@@ -320,8 +432,11 @@ export default function PongalCustomer({ slug }: Props) {
           )}
 
           <p className="pc-note">
-            Keep your booking reference for future communication. This screen does not represent payment confirmation.
+            Keep your booking reference for future communication.
           </p>
+          <button type="button" className="pc-choice" disabled={paying} onClick={newBooking}>
+            <strong>Make another booking</strong>
+          </button>
         </section>
       </main>
     );

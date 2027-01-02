@@ -1,3 +1,4 @@
+import { openCheckout } from "./services/razorpay";
 import { useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import Pongal from "./Pongal";
@@ -6,6 +7,9 @@ import {
   ApiError,
   checkBackendHealth,
   createOrder as createOrderRequest,
+  getPaymentConfig,
+  startOrderPayment,
+  verifyPayment,
   getClientMenu,
   cancelOrder as cancelOrderRequest,
   setOrderStatus,
@@ -178,10 +182,20 @@ export default function App({ session }: AppProps) {
     if (cartEntries.length === 0) requestRef.current = { signature: "", id: "" };
   }, [cartEntries]);
   const [busyId, setBusyId] = useState("");
+  const [onlinePayments, setOnlinePayments] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getPaymentConfig(token)
+      .then((config) => active && setOnlinePayments(config.enabled))
+      .catch(() => active && setOnlinePayments(false));
+    return () => {
+      active = false;
+    };
+  }, [token]);
   // The backend allows a saved branch only while this account can still use it.
   const [outletChoices, setOutletChoices] = useState<string[]>([]);
   const [clientMenu, setClientMenu] = useState<ClientMenuItem[]>([]);
-  const [clientMenuVersion, setClientMenuVersion] = useState(0);
   const [, setClientMenuLoading] = useState(false);
   const [, setClientMenuError] = useState("");
 
@@ -230,7 +244,7 @@ export default function App({ session }: AppProps) {
     return () => {
       cancelled = true;
     };
-  }, [token, selectedBranch, clientMenuVersion]);
+  }, [token, selectedBranch]);
   const selectedStation = data.stations.some((s) => s.id === chosenStation)
     ? chosenStation
     : "";
@@ -649,6 +663,29 @@ export default function App({ session }: AppProps) {
     return error instanceof Error ? error.message : "Something went wrong.";
   }
 
+  async function payOnline(order: { id: string; branchId: string; customer?: string; phone?: string }) {
+    setBusyId(order.id);
+    try {
+      const start = await startOrderPayment(token, order.id);
+      const proof = await openCheckout(start, {
+        description: "Food order",
+        name: order.customer,
+        phone: order.phone,
+      });
+      const result = await verifyPayment(token, proof);
+      setNotice(
+        result.needsRefund
+          ? "Money was received but this order could not take it. Check the order and refund as per policy."
+          : "Online payment received and verified."
+      );
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setBusyId("");
+      await data.refreshOutlet(order.branchId);
+    }
+  }
+
   async function createOrder() {
     if (submittingRef.current) return;
 
@@ -717,6 +754,16 @@ export default function App({ session }: AppProps) {
       setNotice(`Order ${created.id} created successfully.`);
 
       await data.refreshOutlet(outletId);
+
+      // The order exists either way; an unfinished payment can be retried from Orders.
+      if (details.paymentMode === "Online") {
+        await payOnline({
+          id: created.id,
+          branchId: outletId,
+          customer: details.customerName,
+          phone: details.customerPhone,
+        });
+      }
 
       setPrintOrderId(created.id);
       setPrintType("token");
@@ -1457,7 +1504,10 @@ icon="◉"
                         )}
                       </td>
                       <td>{dateLabel(order.createdAt)}</td>
-                      <td>{order.payment}</td>
+                      <td>
+                        {order.payment}
+                        {order.paidOnline && " · Paid online"}
+                      </td>
                       <td className="strong-cell">
                         {money(order.total)}
                       </td>
@@ -1472,6 +1522,11 @@ icon="◉"
                           <button onClick={() => printReceipt(order, "bill")}>
                             Bill
                           </button>
+                          {onlinePayments && canCreateOrders && !order.paidOnline && order.status !== "CANCELLED" && (
+                            <button disabled={busyId !== ""} onClick={() => void payOnline(order)}>
+                              {busyId === order.id ? "Paying..." : "Pay Online"}
+                            </button>
+                          )}
                           <button onClick={() => printReceipt(order, "kitchen")}>
                             Kitchen
                           </button>
@@ -1699,7 +1754,6 @@ icon="◉"
                 canEdit={canEditMenu}
                 inventory={data.byOutlet[selectedBranch]?.inventory ?? []}
                 onInventoryChanged={() => void data.refreshOutlet(selectedBranch)}
-                onClientMenuChanged={() => setClientMenuVersion((version) => version + 1)}
               />
             )}
           </>
@@ -2513,6 +2567,7 @@ icon="◉"
               <option>Cash</option>
               <option>UPI</option>
               <option>Card</option>
+              {onlinePayments && <option value="Online">Pay online (Razorpay)</option>}
             </select>
 
             <div className="modal-info">

@@ -6,6 +6,7 @@ import {
   getPongalAdminKitchenReport,
   markPongalAdvancePaid,
   markPongalBalancePaid,
+  cancelPongalBooking,
   updatePongalKitchenStatus
 } from "../services/pongal-admin.service";
 
@@ -175,6 +176,22 @@ export async function markPongalBalancePaidController(
     });
   } catch (error) {
     return handleAdminError(res, error);
+  }
+}
+
+export async function cancelPongalBookingController(
+  req: Request,
+  res: Response
+) {
+  try {
+    const data = await cancelPongalBooking(adminUser(req), String(req.params.bookingId));
+    return res.json({ success: true, message: "Booking cancelled", data });
+  } catch (error) {
+    if (error instanceof PongalAdminError) {
+      return res.status(error.statusCode).json({ success: false, message: error.message });
+    }
+    console.error("Cancel Pongal booking:", error);
+    return res.status(500).json({ success: false, message: "Unable to cancel booking" });
   }
 }
 

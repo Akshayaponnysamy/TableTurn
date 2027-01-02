@@ -1,3 +1,4 @@
+import type { CheckoutProof, CheckoutStart, PaymentResult } from "./razorpay";
 /* Central API client. Every backend call goes through apiRequest(). */
 
 export const API_BASE_URL = (
@@ -68,6 +69,8 @@ export type ApiOrder = {
   customerName?: string | null;
   customerPhone?: string | null;
   paymentMode?: string | null;
+  gstAmount?: string | number;
+  paymentStatus?: "UNPAID" | "PAID";
   source?: string | null;
   orderType?: string | null;
 };
@@ -297,6 +300,7 @@ export type PongalAdminEvent = {
   eventDate: string;
   bookingOpenDate: string;
   bookingCloseDate: string;
+  dailyLimit?: number | null;
   isActive: boolean;
 };
 
@@ -331,6 +335,7 @@ export type PongalAdminOverview = {
 };
 
 export type PongalAdminBooking = {
+  payments?: { purpose: string; status: string; needsRefund: boolean }[];
   id: string;
   eventId: string;
   companyId: string;
@@ -454,7 +459,7 @@ export const updatePongalKitchenStatus = (
 
 export type PongalEventConfigInput = Partial<
   Pick<PongalAdminEvent, "name" | "eventDate" | "bookingOpenDate" | "bookingCloseDate">
->;
+> & { dailyLimit?: string | number | null };
 
 export type PongalMenuItemCreateInput = {
   name: string;
@@ -601,3 +606,20 @@ export const updatePongalAdminSlot = (
     method: "PATCH",
     body: changes
   });
+
+/* Online payments (Razorpay). */
+
+export const getPaymentConfig = (token: string) =>
+  data<{ enabled: boolean; keyId: string | null }>("/api/v1/payments/config", { token });
+
+export const startOrderPayment = (token: string, orderId: string) =>
+  data<CheckoutStart>(`/api/v1/payments/orders/${id(orderId)}`, { token, method: "POST" });
+
+export const startCounterBookingPayment = (token: string, bookingId: string, purpose: "advance" | "balance") =>
+  data<CheckoutStart>(`/api/v1/payments/pongal/${id(bookingId)}`, { token, method: "POST", body: { purpose } });
+
+export const verifyPayment = (token: string, proof: CheckoutProof) =>
+  data<PaymentResult>("/api/v1/payments/verify", { token, method: "POST", body: proof });
+
+export const cancelPongalBooking = (token: string, bookingId: string) =>
+  data<unknown>(`/api/v1/pongal/admin/bookings/${id(bookingId)}/cancel`, { token, method: "POST" });

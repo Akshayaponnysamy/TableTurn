@@ -2,6 +2,13 @@
 import { useEffect, useMemo, useState } from "react";
 import "./pongal.css";
 import PongalConfiguration from "./PongalConfiguration";
+import { openCheckout } from "./services/razorpay";
+import {
+  cancelPongalBooking,
+  getPaymentConfig,
+  startCounterBookingPayment,
+  verifyPayment,
+} from "./services/api";
 import {
   getPongalAdminOverview,
   getPongalAdminBookings,
@@ -31,6 +38,7 @@ type PongalBooking = {
   advanceAmount: number;
   balanceAmount: number;
   advancePaid: boolean;
+  refundDue: boolean;
   balancePaid: boolean;
   createdAt: string;
 };
@@ -137,6 +145,10 @@ export default function Pongal({
       balanceAmount: Number(booking.balanceAmount),
       advancePaid: booking.advancePaymentStatus === "PAID",
       balancePaid: booking.balancePaymentStatus === "PAID",
+      refundDue:
+        Boolean(booking.payments?.some((payment) => payment.needsRefund)) ||
+        ((booking.status === "CANCELLED" || booking.status === "EXPIRED") &&
+          booking.advancePaymentStatus === "PAID"),
       createdAt: booking.createdAt,
     };
   }
@@ -268,6 +280,70 @@ export default function Pongal({
     (sum, row) => sum + row.bookingCount,
     0,
   );
+
+  const [onlinePayments, setOnlinePayments] = useState(false);
+  const [paymentBusy, setPaymentBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getPaymentConfig(token)
+      .then((config) => active && setOnlinePayments(config.enabled))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [token]);
+
+  /** Reloads the list and keeps the open booking in step with it. */
+  async function refreshSelected(bookingId: string) {
+    const refreshed = await loadAdminData(true);
+    if (refreshed) {
+      setSelectedBooking((current) =>
+        current?.id === bookingId
+          ? refreshed.find((booking) => booking.id === bookingId) ?? current
+          : current,
+      );
+    }
+  }
+
+  async function collectOnline(booking: PongalBooking, purpose: "advance" | "balance") {
+    setNotice("");
+    setPaymentBusy(true);
+    let outcome: string;
+    try {
+      const start = await startCounterBookingPayment(token, booking.id, purpose);
+      const proof = await openCheckout(start, {
+        description: `Pongal booking ${booking.token}`,
+        name: booking.customerName,
+        phone: booking.phone,
+      });
+      const result = await verifyPayment(token, proof);
+      outcome = result.needsRefund
+        ? "Money was received but the booking could not take it. Refund as per policy."
+        : "Online payment received and verified.";
+    } catch (error) {
+      outcome = error instanceof Error ? error.message : "Payment did not complete.";
+    }
+    // Reloading the list clears the notice, so the message is set after it.
+    await refreshSelected(booking.id);
+    setNotice(outcome);
+    setPaymentBusy(false);
+  }
+
+  async function cancelBooking(booking: PongalBooking) {
+    if (!window.confirm(`Cancel booking ${booking.token}? Refunds, if any, are handled by hand.`)) return;
+    setNotice("");
+    setPaymentBusy(true);
+    let outcome = "Booking cancelled and its places released.";
+    try {
+      await cancelPongalBooking(token, booking.id);
+    } catch (error) {
+      outcome = error instanceof Error ? error.message : "Unable to cancel the booking.";
+    }
+    await refreshSelected(booking.id);
+    setNotice(outcome);
+    setPaymentBusy(false);
+  }
 
   async function updatePayment(
     bookingId: string,
@@ -978,8 +1054,37 @@ export default function Pongal({
                       ? "Balance Received"
                       : "Mark Balance Received"}
                   </button>
+
+                  {onlinePayments && !selectedBooking.advancePaid &&
+                    selectedBooking.bookingStatus === "PENDING_PAYMENT" && (
+                      <button disabled={paymentBusy} onClick={() => void collectOnline(selectedBooking, "advance")}>
+                        Collect Advance Online
+                      </button>
+                    )}
+                  {onlinePayments && selectedBooking.advancePaid && !selectedBooking.balancePaid &&
+                    selectedBooking.bookingStatus === "CONFIRMED" && (
+                      <button disabled={paymentBusy} onClick={() => void collectOnline(selectedBooking, "balance")}>
+                        Collect Balance Online
+                      </button>
+                    )}
                 </div>
               )}
+
+              {selectedBooking.refundDue && (
+                <p>
+                  <strong>Money was received on this booking. Refund as per the client's policy; it is not automatic.</strong>
+                </p>
+              )}
+
+              {["OWNER", "ADMIN", "MANAGER"].includes(role) &&
+                !["CANCELLED", "COMPLETED"].includes(selectedBooking.bookingStatus) &&
+                selectedBooking.kitchenStatus !== "COLLECTED" && (
+                  <div className="pongal-payment-actions">
+                    <button disabled={paymentBusy} onClick={() => void cancelBooking(selectedBooking)}>
+                      Cancel Booking
+                    </button>
+                  </div>
+                )}
 
               {/* KITCHEN ACTIONS */}
 

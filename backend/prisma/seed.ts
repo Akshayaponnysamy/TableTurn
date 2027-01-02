@@ -1,13 +1,14 @@
+
 import "dotenv/config";
 import { PrismaClient } from "../src/generated/prisma/client";
 import * as bcrypt from "bcryptjs";
 
-
-
 const prisma = new PrismaClient();
 
 async function main() {
-  // Company A
+  // ==============================
+  // COMPANY A
+  // ==============================
   let companyA = await prisma.company.findFirst({
     where: { name: "TableTurn Demo Company" }
   });
@@ -18,7 +19,9 @@ async function main() {
     });
   }
 
-  // Company B — cross-company access testing
+  // ==============================
+  // COMPANY B
+  // ==============================
   let companyB = await prisma.company.findFirst({
     where: { name: "TableTurn Test Company B" }
   });
@@ -29,9 +32,14 @@ async function main() {
     });
   }
 
-  // Outlet A
+  // ==============================
+  // OUTLET A
+  // ==============================
   let outletA = await prisma.outlet.findFirst({
-    where: { companyId: companyA.id, code: "MAIN" }
+    where: {
+      companyId: companyA.id,
+      code: "MAIN"
+    }
   });
 
   if (!outletA) {
@@ -44,9 +52,14 @@ async function main() {
     });
   }
 
-  // Outlet B
+  // ==============================
+  // OUTLET B
+  // ==============================
   let outletB = await prisma.outlet.findFirst({
-    where: { companyId: companyB.id, code: "BRANCH-B" }
+    where: {
+      companyId: companyB.id,
+      code: "BRANCH-B"
+    }
   });
 
   if (!outletB) {
@@ -59,7 +72,9 @@ async function main() {
     });
   }
 
-  // Kitchen station
+  // ==============================
+  // KITCHEN STATION A
+  // ==============================
   await prisma.station.upsert({
     where: {
       outletId_name: {
@@ -75,19 +90,49 @@ async function main() {
     }
   });
 
-  // Demo OWNER account
-  const email = "owner@tableturn.test";
-  const password = process.env.SEED_OWNER_PASSWORD || "TableTurn@123";
-  if (process.env.NODE_ENV === "production" && !process.env.SEED_OWNER_PASSWORD) {
-    throw new Error("Set SEED_OWNER_PASSWORD before seeding a production database");
+  // ==============================
+  // KITCHEN STATION B
+  // ==============================
+  await prisma.station.upsert({
+    where: {
+      outletId_name: {
+        outletId: outletB.id,
+        name: "Main Kitchen"
+      }
+    },
+    update: {},
+    create: {
+      name: "Main Kitchen",
+      outletId: outletB.id,
+      companyId: companyB.id
+    }
+  });
+
+  // ==============================
+  // PASSWORD CONFIGURATION
+  // ==============================
+  const password =
+    process.env.SEED_OWNER_PASSWORD || "TableTurn@123";
+
+  if (
+    process.env.NODE_ENV === "production" &&
+    !process.env.SEED_OWNER_PASSWORD
+  ) {
+    throw new Error(
+      "Set SEED_OWNER_PASSWORD before seeding a production database"
+    );
   }
+
   const passwordHash = await bcrypt.hash(password, 10);
 
-  const owner = await prisma.staff.upsert({
+  // ==============================
+  // COMPANY A OWNER
+  // ==============================
+  const ownerA = await prisma.staff.upsert({
     where: {
       companyId_email: {
         companyId: companyA.id,
-        email
+        email: "owner@tableturn.test"
       }
     },
     update: {
@@ -99,7 +144,7 @@ async function main() {
     },
     create: {
       name: "Demo Owner",
-      email,
+      email: "owner@tableturn.test",
       passwordHash,
       role: "OWNER",
       companyId: companyA.id,
@@ -107,16 +152,55 @@ async function main() {
     }
   });
 
+  // ==============================
+  // COMPANY B OWNER
+  // ==============================
+  const ownerB = await prisma.staff.upsert({
+    where: {
+      companyId_email: {
+        companyId: companyB.id,
+        email: "owner-b@tableturn.test"
+      }
+    },
+    update: {
+      name: "Demo Owner B",
+      passwordHash,
+      role: "OWNER",
+      outletId: outletB.id,
+      isActive: true
+    },
+    create: {
+      name: "Demo Owner B",
+      email: "owner-b@tableturn.test",
+      passwordHash,
+      role: "OWNER",
+      companyId: companyB.id,
+      outletId: outletB.id
+    }
+  });
+
+  // ==============================
+  // SEED SUCCESS
+  // ==============================
   console.log("\n========== TABLETURN SEED SUCCESS ==========");
+
+  console.log("\n--- COMPANY A ---");
   console.log("Company A ID:", companyA.id);
-  console.log("Company B ID:", companyB.id);
   console.log("Outlet A ID:", outletA.id);
-  console.log("Outlet B ID:", outletB.id);
-  console.log("Owner ID:", owner.id);
+  console.log("Owner A ID:", ownerA.id);
   console.log("Login Company ID:", companyA.id);
-  console.log("Login Email:", email);
-  console.log("Login Password:", process.env.SEED_OWNER_PASSWORD ? "(SEED_OWNER_PASSWORD)" : password);
-  console.log("============================================\n");
+  console.log("Login Email:", "owner@tableturn.test");
+  console.log("Login Password:", password);
+
+  console.log("\n--- COMPANY B ---");
+  console.log("Company B ID:", companyB.id);
+  console.log("Outlet B ID:", outletB.id);
+  console.log("Owner B ID:", ownerB.id);
+  console.log("Login Company ID:", companyB.id);
+  console.log("Login Email:", "owner-b@tableturn.test");
+  console.log("Login Password:", password);
+
+  console.log("\n============================================\n");
 }
 
 main()

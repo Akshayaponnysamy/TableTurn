@@ -72,6 +72,41 @@ function emitNewTickets(order: any) {
   }
 }
 
+/**
+ * Tells screens about a saved change. The change is already committed, so a
+ * failure here is logged and never turns the request into an error.
+ */
+async function announce(order: any, event: string) {
+  try {
+    const inventory = await prisma.outletMenuItem.findMany({
+      where: {
+        id: {
+          in: order.items.map((item: { outletMenuItemId: string }) => item.outletMenuItemId)
+        }
+      },
+      select: {
+        id: true,
+        menuItemId: true,
+        stockCount: true,
+        dailyLimit: true,
+        dailySold: true,
+        businessDate: true,
+        isAvailable: true,
+        assignedStationId: true
+      }
+    });
+
+    emitToOutlet(order.outletId, "inventory:updated", {
+      outletId: order.outletId,
+      items: inventory
+    });
+  } catch (error) {
+    console.error("Inventory broadcast:", error);
+  }
+
+  await emitOrderUpdate(order, event);
+}
+
 export async function createOrderController(
   req: Request,
   res: Response
@@ -118,30 +153,12 @@ export async function createOrderController(
       }
     );
 
-    const inventory = await prisma.outletMenuItem.findMany({
-      where: {
-        id: {
-          in: order.items.map(item => item.outletMenuItemId)
-        }
-      },
-      select: {
-        id: true,
-        menuItemId: true,
-        stockCount: true,
-        dailyLimit: true,
-        dailySold: true,
-        businessDate: true,
-        isAvailable: true,
-        assignedStationId: true
-      }
-    });
-
-    emitToOutlet(order.outletId, "inventory:updated", {
-      outletId: order.outletId,
-      items: inventory
-    });
-    await emitOrderUpdate(order, "order:created");
-    emitNewTickets(order);
+    await announce(order, "order:created");
+    try {
+      emitNewTickets(order);
+    } catch (error) {
+      console.error("Kitchen ticket broadcast:", error);
+    }
 
     return res.status(201).json({
       success: true,
@@ -464,20 +481,7 @@ export async function cancelOrderController(
       });
     }
 
-    await emitOrderUpdate(result.order, "order:cancelled");
-
-    const inventory = await prisma.outletMenuItem.findMany({
-      where: {
-        id: {
-          in: result.order.items.map((item: { outletMenuItemId: string }) => item.outletMenuItemId)
-        }
-      }
-    });
-
-    emitToOutlet(result.order.outletId, "inventory:updated", {
-      outletId: result.order.outletId,
-      items: inventory
-    });
+    await announce(result.order, "order:cancelled");
 
     return res.json({
       success: true,
@@ -491,5 +495,28 @@ export async function cancelOrderController(
       success: false,
       message: "Unable to cancel order"
     });
+  }
+}
+
+export async function getOrderController(req: Request, res: Response) {
+  try {
+    const order = await prisma.order.findFirst({
+      where: {
+        id: String(req.params.orderId),
+        outlet: { companyId: req.user!.companyId }
+      },
+      include: orderInclude
+    });
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: "Order not found" });
+    }
+    if (!canAccessOutlet(req.user!, order.outletId)) {
+      return res.status(403).json({ success: false, message: "You cannot access this outlet" });
+    }
+    return res.json({ success: true, data: order });
+  } catch (error) {
+    console.error("Get order:", error);
+    return res.status(500).json({ success: false, message: "Unable to fetch the order" });
   }
 }

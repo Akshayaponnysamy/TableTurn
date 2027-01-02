@@ -7,6 +7,7 @@ import {
   getPongalAdminKitchenReportController,
   markPongalAdvancePaidController,
   markPongalBalancePaidController,
+  cancelPongalBookingController,
   updatePongalKitchenStatusController,
   updatePongalEventController,
   createPongalEventController,
@@ -54,6 +55,12 @@ router.patch(
   "/bookings/:bookingId/balance-payment",
   authorize("pongal:payment:update"),
   markPongalBalancePaidController
+);
+
+router.post(
+  "/bookings/:bookingId/cancel",
+  authorize("pongal:update"),
+  cancelPongalBookingController
 );
 
 // Update kitchen preparation status

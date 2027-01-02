@@ -189,6 +189,7 @@ const foodImageMap: Record<string, string> = {
   "Special Thali": "thali.jpg",
   "Pani Puri": "pani-puri.jpg",
   "Kal Dosa (2 nos)": "kal-dosa.jpg",
+  "Kal Dosai (2 nos)": "kal-dosa.jpg",
   "Curd Rice": "curd-rice.jpg",
   "Pesarattu": "pesarattu.jpg",
   "Bajji Plate": "bajji.jpg",

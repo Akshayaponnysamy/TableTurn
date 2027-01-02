@@ -149,6 +149,9 @@ model Order {
   createdById     String?
   status          OrderStatus @default(PENDING)
   totalAmount     Decimal     @db.Decimal(10, 2)
+  // GST on top of totalAmount, worked out by the server from the item rates.
+  gstAmount       Decimal     @default(0) @db.Decimal(10, 2)
+  paymentStatus   OrderPaymentStatus @default(UNPAID)
   // Sent by the client so that a retried request never creates a second order.
   clientRequestId String?
   customerName    String?
@@ -162,6 +165,7 @@ model Order {
   outlet    Outlet      @relation(fields: [outletId], references: [id], onDelete: Restrict)
   createdBy Staff?      @relation(fields: [createdById], references: [id], onDelete: SetNull)
   items     OrderItem[]
+  payments  Payment[]
 
   @@unique([outletId, clientRequestId])
   @@index([outletId, createdAt])
@@ -266,6 +270,8 @@ model PongalEvent {
   bookingOpenDate  DateTime @db.Date
   bookingCloseDate DateTime @db.Date
   isActive         Boolean  @default(false)
+  // Most thalis one outlet takes for the event day. Empty means no limit.
+  dailyLimit       Int?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -365,7 +371,8 @@ model PongalBooking {
   event  PongalEvent         @relation(fields: [eventId, companyId], references: [id, companyId], onDelete: Restrict)
   outlet Outlet              @relation(fields: [outletId, companyId], references: [id, companyId], onDelete: Restrict)
   slot   PongalSlot          @relation(fields: [slotId, eventId, companyId, outletId], references: [id, eventId, companyId, outletId], onDelete: Restrict)
-  items  PongalBookingItem[]
+  items    PongalBookingItem[]
+  payments Payment[]
 
   @@unique([id, eventId, companyId])
   @@unique([companyId, reference])
@@ -390,4 +397,47 @@ model PongalBookingItem {
   menuItem PongalMenuItem @relation(fields: [menuItemId, eventId, companyId], references: [id, eventId, companyId], onDelete: Restrict)
 
   @@index([bookingId])
+}
+
+enum OrderPaymentStatus {
+  UNPAID
+  PAID
+}
+
+enum PaymentPurpose {
+  ORDER
+  PONGAL_ADVANCE
+  PONGAL_BALANCE
+}
+
+enum PaymentState {
+  CREATED
+  PAID
+  FAILED
+}
+
+/// One Razorpay order and what happened to it.
+model Payment {
+  id                String         @id @default(cuid())
+  companyId         String
+  outletId          String
+  purpose           PaymentPurpose
+  orderId           String?
+  pongalBookingId   String?
+  razorpayOrderId   String         @unique
+  razorpayPaymentId String?        @unique
+  amountPaise       Int
+  status            PaymentState   @default(CREATED)
+  // Money arrived for something that could not take it (cancelled, expired, already paid).
+  needsRefund       Boolean        @default(false)
+  failureReason     String?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  order   Order?         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  booking PongalBooking? @relation(fields: [pongalBookingId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([pongalBookingId])
+  @@index([companyId, createdAt])
 }

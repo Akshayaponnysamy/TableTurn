@@ -110,7 +110,8 @@ export async function createPongalBooking(
       companyId: true,
       eventDate: true,
       bookingOpenDate: true,
-      bookingCloseDate: true
+      bookingCloseDate: true,
+      dailyLimit: true
     }
   });
 
@@ -173,15 +174,21 @@ export async function createPongalBooking(
       return { booking: existing, reused: true };
     }
 
+    // Slots of one outlet share the daily limit, so those bookings queue up here first.
+    if (event.dailyLimit !== null) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pongal-day:${event.id}:${outlet.id}`}))`;
+    }
+
     const lockedSlots = await tx.$queryRaw<
       Array<{
         id: string;
         startsAt: Date;
+        endsAt: Date;
         capacity: number;
         reservedQuantity: number;
       }>
     >`
-      SELECT "id", "startsAt", "capacity", "reservedQuantity"
+      SELECT "id", "startsAt", "endsAt", "capacity", "reservedQuantity"
       FROM "PongalSlot"
       WHERE "id" = ${input.slotId}
         AND "eventId" = ${event.id}
@@ -224,6 +231,10 @@ export async function createPongalBooking(
     }
 
     const now = new Date();
+
+    if (slot.endsAt <= now) {
+      throw new PongalBookingError("This collection time is over", 409);
+    }
 
     const expiredBookings = await tx.pongalBooking.findMany({
       where: {
@@ -272,6 +283,32 @@ export async function createPongalBooking(
         `Only ${Math.max(0, available)} thalis are available in this slot`,
         409
       );
+    }
+
+    if (event.dailyLimit !== null) {
+      const taken = await tx.pongalBookingItem.aggregate({
+        _sum: { quantity: true },
+        where: {
+          booking: {
+            eventId: event.id,
+            outletId: outlet.id,
+            OR: [
+              { status: { in: ["CONFIRMED", "COMPLETED"] } },
+              {
+                status: "PENDING_PAYMENT",
+                OR: [{ reservationExpiresAt: null }, { reservationExpiresAt: { gt: now } }]
+              }
+            ]
+          }
+        }
+      });
+      const left = event.dailyLimit - (taken._sum.quantity ?? 0);
+      if (totalQuantity > left) {
+        throw new PongalBookingError(
+          `Only ${Math.max(0, left)} thalis are left at this outlet for the day`,
+          409
+        );
+      }
     }
 
     const outletMenuItems = await tx.pongalOutletMenuItem.findMany({

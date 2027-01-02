@@ -1,3 +1,4 @@
+import { linkClientMenu } from "./client-menu-link.service";
 import { Prisma } from "../generated/prisma/client";
 import { prisma } from "../lib/prisma";
 import { getBusinessDate } from "./inventory.service";
@@ -92,6 +93,8 @@ export async function importRow(
       data: { companyId, name, category: row.category || null, price: new Prisma.Decimal(row.price) }
     });
 
+    await linkClientMenu(tx, companyId, item.id);
+
     if (!outletId) {
       return created
         ? result("created", "Added to the menu")
@@ -114,6 +117,7 @@ export async function importRow(
         isAvailable: (stock ?? 0) > 0 && dailyLimit !== 0
       }
     });
+    await linkClientMenu(tx, companyId, item.id, outletId);
 
     return created
       ? result("created", "Added to the menu and outlet")

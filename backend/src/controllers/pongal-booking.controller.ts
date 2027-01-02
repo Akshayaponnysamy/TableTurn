@@ -18,6 +18,15 @@ export async function createPublicPongalBooking(
       items
     } = req.body ?? {};
 
+    const phone = typeof customerPhone === "string" ? customerPhone.replace(/[\s()-]/g, "") : "";
+    // Same rule as the booking page.
+    if (phone && !/^([6-9]\d{9}|\+[1-9]\d{7,14})$/.test(phone)) {
+      return res.status(400).json({
+        success: false,
+        message: "Enter a valid Indian mobile number or international phone number"
+      });
+    }
+
     const result = await createPongalBooking({
       eventSlug: String(req.params.slug ?? ""),
       outletId: typeof outletId === "string" ? outletId : "",
