@@ -1,4 +1,5 @@
-
+import { timingSafeEqual } from "node:crypto";
+import { prisma } from "./lib/prisma";
 import express from "express";
 import cors from "cors";
 import { allowedOrigins } from "./lib/socket";
@@ -35,6 +36,42 @@ app.get("/api/v1/health", (_req, res) => {
     message: "Backend is healthy",
     timestamp: new Date().toISOString()
   });
+});
+app.get("/api/v1/internal/account-check", async (req, res) => {
+  try {
+    const expected = process.env.ACCOUNT_DIAGNOSTIC_TOKEN;
+    const supplied = req.get("x-account-diagnostic-token") ?? "";
+
+    if (
+      !expected ||
+      Buffer.byteLength(expected) !== Buffer.byteLength(supplied) ||
+      !timingSafeEqual(Buffer.from(expected), Buffer.from(supplied))
+    ) {
+      return res.status(404).json({ success: false });
+    }
+
+    const companyId = "cmydxkrcz0000ufcsw2nofmlm";
+    const email = "owner@tableturn.test";
+
+    const company = await prisma.company.findUnique({
+      where: { id: companyId },
+      select: { id: true }
+    });
+
+    const staff = await prisma.staff.findFirst({
+      where: { companyId, email },
+      select: { id: true, role: true, isActive: true }
+    });
+
+    return res.json({
+      companyFound: Boolean(company),
+      staffFound: Boolean(staff),
+      staffActive: staff?.isActive ?? null,
+      staffRole: staff?.role ?? null
+    });
+  } catch {
+    return res.status(500).json({ success: false });
+  }
 });
 
 app.use("/api/v1/auth", authRoutes);
